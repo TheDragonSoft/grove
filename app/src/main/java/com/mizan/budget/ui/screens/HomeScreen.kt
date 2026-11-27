@@ -34,7 +34,8 @@ import com.mizan.budget.ui.AccountWithBalance
 import com.mizan.budget.ui.MizanUiState
 import com.mizan.budget.ui.components.*
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.activeCurrencySymbol
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
 import java.time.Instant
@@ -206,14 +207,15 @@ fun HomeScreen(
                                 ExpressiveCurrencyText(
                                     amount = safeMoney,
                                     numberStyle = MaterialTheme.typography.displayLarge,
-                                    color = scheme.onPrimaryContainer
+                                    color = scheme.onPrimaryContainer,
+                                    prefix = activeCurrencySymbol()
                                 )
                             }
                             Text(
                                 text = if (state.unfundedSpacesReserve > 0.5) {
-                                    "After reserving ${formatEgp(state.unfundedSpacesReserve)} for Rent & Savings"
+                                    "After reserving ${formatCurrency(state.unfundedSpacesReserve)} for Rent & Savings"
                                 } else {
-                                    "Rent & Savings (${formatEgp(state.totalSpacesBalance)}) already set aside ✓"
+                                    "Rent & Savings (${formatCurrency(state.totalSpacesBalance)}) already set aside ✓"
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFeatureSettings = TabularFeatureSettings
@@ -246,7 +248,7 @@ fun HomeScreen(
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = formatEgp(state.dailySafeToSpend),
+                                        text = formatCurrency(state.dailySafeToSpend),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontFeatureSettings = TabularFeatureSettings
@@ -283,7 +285,7 @@ fun HomeScreen(
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = formatEgp(state.totalNetWorth),
+                                        text = formatCurrency(state.totalNetWorth),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontFeatureSettings = TabularFeatureSettings
@@ -315,7 +317,7 @@ fun HomeScreen(
                                     color = scheme.onPrimaryContainer.copy(alpha = 0.85f)
                                 )
                                 Text(
-                                    text = "${formatEgp(state.monthNonRentExpense)} / ${formatEgpNumber(state.nonRentBudgetTotal)}",
+                                    text = "${formatCurrency(state.monthNonRentExpense)} / ${formatEgpNumber(state.nonRentBudgetTotal)}",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -372,7 +374,7 @@ fun HomeScreen(
                                     }
                                     Text(
                                         text = buildString {
-                                            append("${formatEgp(state.currentWeekRemaining)} left")
+                                            append("${formatCurrency(state.currentWeekRemaining)} left")
                                             if (activeWeekObj != null) append(" · ${activeWeekObj.formatShortRange()}")
                                         },
                                         style = MaterialTheme.typography.labelLarge.copy(
@@ -459,7 +461,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Top Up Telda",
+                                text = "Top Up ${state.config.weeklyCardName.ifBlank { "Card" }}",
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 softWrap = false,
@@ -551,7 +553,7 @@ fun HomeScreen(
             item(key = "home_spaces") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ExpressiveSectionHeader(
-                        title = "Telda Spaces",
+                        title = state.config.vaultsLabel.ifBlank { "Spaces" },
                         actionLabel = "New Space",
                         actionIcon = Icons.Rounded.Add,
                         onActionClick = onAddSpaceClick,
@@ -651,7 +653,7 @@ fun HomeScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = formatEgp(sp.balance),
+                                            text = formatCurrency(sp.balance),
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontFeatureSettings = TabularFeatureSettings
                                             ),
@@ -792,7 +794,7 @@ fun HomeScreen(
                                             softWrap = false
                                         )
                                         Text(
-                                            text = "EGP",
+                                            text = activeCurrencySymbol(),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant
                                         )

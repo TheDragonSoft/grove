@@ -32,8 +32,8 @@ import com.mizan.budget.data.local.TransactionEntity
 import com.mizan.budget.data.local.TxType
 import com.mizan.budget.ui.AccountWithBalance
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
-import com.mizan.budget.ui.theme.formatEgpNumber
+import com.mizan.budget.ui.theme.activeCurrencyCode
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.mizanColors
 import java.time.Instant
 import java.time.LocalDate
@@ -69,6 +69,7 @@ fun AddEditTransactionSheet(
     var selectedAccountId by remember(editing, accounts) {
         mutableStateOf(
             editing?.accountId
+                ?: accounts.firstOrNull { !it.account.isSpace && it.account.iconKey == "card" }?.account?.id
                 ?: accounts.firstOrNull { !it.account.isSpace && it.account.name.equals("Telda", true) }?.account?.id
                 ?: accounts.firstOrNull { !it.account.isSpace }?.account?.id
                 ?: accounts.firstOrNull()?.account?.id
@@ -226,7 +227,7 @@ fun AddEditTransactionSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "AMOUNT (EGP)",
+                        text = "AMOUNT (${activeCurrencyCode()})",
                         style = MaterialTheme.typography.labelMedium,
                         color = wellInk.copy(alpha = 0.72f)
                     )
@@ -276,7 +277,7 @@ fun AddEditTransactionSheet(
                 }
             }
 
-            // Account Picker with Live EGP Balances
+            // Account Picker with Live Balances
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = if (type == TxType.TRANSFER) "FROM ACCOUNT" else "ACCOUNT",
@@ -309,7 +310,7 @@ fun AddEditTransactionSheet(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = formatEgp(acc.balance),
+                                    text = formatCurrency(acc.balance),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -359,7 +360,7 @@ fun AddEditTransactionSheet(
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = formatEgp(acc.balance),
+                                        text = formatCurrency(acc.balance),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFeatureSettings = TabularFeatureSettings
                                         ),
@@ -491,7 +492,7 @@ fun AddEditTransactionSheet(
 
             // Full-Width Expressive Primary Save CTA
             ExpressivePrimaryButton(
-                text = if (editing == null) "Save ${if (parsedAmount > 0) formatEgp(parsedAmount) else "Transaction"}" else "Update Transaction",
+                text = if (editing == null) "Save ${if (parsedAmount > 0) formatCurrency(parsedAmount) else "Transaction"}" else "Update Transaction",
                 icon = Icons.Rounded.Check,
                 enabled = canSave,
                 onClick = {
@@ -534,7 +535,7 @@ fun AddEditTransactionSheet(
             title = { Text("Delete transaction?", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
-                    "Remove \"${editing.title}\" (${formatEgpNumber(editing.amount)} EGP)? Grove will keep balances non-negative.",
+                    "Remove \"${editing.title}\" (${formatCurrency(editing.amount)})? Grove will keep balances non-negative.",
                     style = MaterialTheme.typography.bodyLarge
                 )
             },

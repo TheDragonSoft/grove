@@ -26,11 +26,71 @@ object DefaultSeedData {
 
     /** Categories that are spent flexibly (any amount, any week) against a monthly pot instead of a fixed bill. */
     fun isFlexiblePot(category: CategoryEntity): Boolean =
-        category.pocketGroup != PocketGroup.POCKET_3 &&
-            (category.iconKey == "pets" || category.name.contains("pet", ignoreCase = true))
+        category.isFlexiblePot ||
+            (category.pocketGroup != PocketGroup.POCKET_3 &&
+                (category.iconKey == "pets" || category.name.contains("pet", ignoreCase = true)))
 
     suspend fun seedIfNeeded(dao: MizanDao) = seedMutex.withLock {
         val existingCfg = dao.getConfigOnce()
+        val existingAccounts = dao.getAccountsOnce()
+        if (existingCfg == null && existingAccounts.isEmpty()) {
+            // Brand-new fresh install: trigger the 5-step Setup Wizard instead of seeding Cairo/EGP data
+            dao.upsertConfig(BudgetConfigEntity(id = 1, onboardingCompleted = false))
+            return@withLock
+        }
+        if (existingCfg != null && !existingCfg.onboardingCompleted && existingAccounts.isEmpty()) {
+            // Onboarding wizard still in progress on a fresh install
+            return@withLock
+        }
+        seedCairoOrUpgradeInternal(dao, existingCfg, existingAccounts)
+    }
+
+    /** Seeds the Cairo/Telda/EGP starter setup + Kitchen tables (for Egypt Smart Defaults or tests). */
+    suspend fun seedCairoStarterDefaults(dao: MizanDao) = seedMutex.withLock {
+        val existingCfg = dao.getConfigOnce()
+        val preparedCfg = if (existingCfg != null && !existingCfg.onboardingCompleted) {
+            existingCfg.copy(onboardingCompleted = true).also { dao.upsertConfig(it) }
+        } else {
+            existingCfg
+        }
+        seedCairoOrUpgradeInternal(dao, preparedCfg, dao.getAccountsOnce())
+    }
+
+    suspend fun seedKitchenTablesIfEmpty(dao: MizanDao) {
+        if (dao.getRecipesOnce().isEmpty()) {
+            dao.insertRecipes(RecipeCatalog.recipes.mapIndexed { idx, recipe -> recipe.toEntity(idx) })
+            if (dao.getMealPlanDaysOnce().isEmpty()) {
+                val allDays = (1..4).flatMap { week ->
+                    mealPlanForWeek(week).mapIndexed { dayIndex, plan ->
+                        plan.toEntity(weekNumber = week, dayIndex = dayIndex)
+                    }
+                }
+                dao.insertMealPlanDays(allDays)
+            }
+            if (dao.getKitchenWeekNotesOnce().isEmpty()) {
+                val notes = (1..4).map { week ->
+                    KitchenWeekNoteEntity(
+                        weekNumber = week,
+                        prepTitle = "Week $week Prep & Marinades",
+                        prepSubtitle = if (week == 2) {
+                            "3 chicken bags (with Wk 2 yogurt)"
+                        } else {
+                            "3 spiced chicken bags (zero yogurt)"
+                        },
+                        prepItemsJson = encodePrepItems(RecipeCatalog.marinadePlaybookForWeek(week)),
+                        grocerySplitJson = encodeGrocerySplit(weeklyGrocerySplitNotesForWeek(week))
+                    )
+                }
+                dao.insertKitchenWeekNotes(notes)
+            }
+        }
+    }
+
+    private suspend fun seedCairoOrUpgradeInternal(
+        dao: MizanDao,
+        existingCfg: BudgetConfigEntity?,
+        existingAccounts: List<AccountEntity>
+    ) {
         val cfg = if (existingCfg == null) {
             BudgetConfigEntity(
                 id = 1,
@@ -39,7 +99,8 @@ object DefaultSeedData {
                 savingsGoal = 2000.0,
                 currency = "EGP",
                 weeklyTransferDays = "27, 4, 12, 20",
-                monthStartDay = 27
+                monthStartDay = 27,
+                onboardingCompleted = true
             ).also { dao.upsertConfig(it) }
         } else if (existingCfg.monthStartDay == 26 && existingCfg.weeklyTransferDays == "26, 3, 11, 19") {
             // Upgrade legacy default Day 26 cycle to user's Day 27 cycle seamlessly
@@ -54,7 +115,6 @@ object DefaultSeedData {
         val currentCycle = BudgetCycle.forDate(LocalDate.now(), cfg.monthStartDay)
         val zoneId = ZoneId.systemDefault()
 
-        val existingAccounts = dao.getAccountsOnce()
         val accountsByName = existingAccounts.associateBy { it.name.lowercase() }.toMutableMap()
         val isFreshAccountSeed = existingAccounts.isEmpty()
 
@@ -191,7 +251,7 @@ object DefaultSeedData {
                 CategoryEntity(name = "Transport", iconKey = "transport", colorHex = 0xFF3E52A1, monthlyBudget = 700.0, pocketGroup = PocketGroup.POCKET_3, sortOrder = 4),
                 // Pocket 2 - Bank Reserve (2,350 EGP/mo)
                 CategoryEntity(name = "Bills & Fees", iconKey = "bills", colorHex = 0xFF7D3E8A, monthlyBudget = 1150.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 5),
-                CategoryEntity(name = "Pets", iconKey = "pets", colorHex = 0xFF006874, monthlyBudget = 500.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 6),
+                CategoryEntity(name = "Pets", iconKey = "pets", colorHex = 0xFF006874, monthlyBudget = 500.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 6, isFlexiblePot = true),
                 CategoryEntity(name = "Household", iconKey = "household", colorHex = 0xFF546524, monthlyBudget = 300.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 7),
                 CategoryEntity(name = "Personal", iconKey = "personal", colorHex = 0xFF3E52A1, monthlyBudget = 400.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 8),
                 // Pocket 1 - Payday Day 1 (8,000 EGP/mo)
@@ -252,6 +312,12 @@ object DefaultSeedData {
                         catsByName[key] = updated
                     }
                 }
+            }
+            val petsCat = catsByName["pets"]
+            if (petsCat != null && !petsCat.isFlexiblePot) {
+                val updated = petsCat.copy(isFlexiblePot = true)
+                dao.updateCategory(updated)
+                catsByName["pets"] = updated
             }
         }
 
@@ -333,6 +399,9 @@ object DefaultSeedData {
                 )
             }
         }
+
+        // Seed Room Kitchen tables (20 recipes, 4-week meal plans, week notes) on existing installs
+        seedKitchenTablesIfEmpty(dao)
     }
 
     fun defaultGroceriesList(): List<GroceryItemEntity> = listOf(

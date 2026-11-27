@@ -1,10 +1,17 @@
 package com.mizan.budget.data
 
+import androidx.room.withTransaction
 import com.mizan.budget.data.csv.CsvEngine
 import com.mizan.budget.data.csv.CsvFileKind
 import com.mizan.budget.data.csv.ParsedBudgetCategory
 import com.mizan.budget.data.local.*
+import com.mizan.budget.data.onboarding.*
+import com.mizan.budget.ui.theme.formatMoney
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class ImportSummary(
     val kind: CsvFileKind,
@@ -15,13 +22,20 @@ data class ImportSummary(
     val message: String = ""
 )
 
-class MizanRepository(private val dao: MizanDao) {
+class MizanRepository(
+    private val dao: MizanDao,
+    private val db: MizanDatabase? = null
+) {
     val config: Flow<BudgetConfigEntity?> = dao.observeConfig()
     val accounts: Flow<List<AccountEntity>> = dao.observeAccounts()
     val categories: Flow<List<CategoryEntity>> = dao.observeCategories()
     val transactions: Flow<List<TransactionEntity>> = dao.observeTransactions()
     val plannedPayments: Flow<List<PlannedPaymentEntity>> = dao.observePlannedPayments()
     val groceryItems: Flow<List<GroceryItemEntity>> = dao.observeGroceryItems()
+
+    fun observeRecipes(): Flow<List<RecipeEntity>> = dao.observeRecipes()
+    fun observeMealPlanDays(): Flow<List<MealPlanDayEntity>> = dao.observeMealPlanDays()
+    fun observeKitchenWeekNotes(): Flow<List<KitchenWeekNoteEntity>> = dao.observeKitchenWeekNotes()
 
     suspend fun ensureSeeded() {
         DefaultSeedData.seedIfNeeded(dao)
@@ -87,10 +101,12 @@ class MizanRepository(private val dao: MizanDao) {
         if (!desiredBalance.isFinite() || desiredBalance < 0.0) {
             return false to "Balance cannot be negative"
         }
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
         val (_, currentBal) = getAccountAndBalance(account.id)
         val delta = desiredBalance - currentBal
         dao.updateAccount(account.copy(initialBalance = account.initialBalance + delta))
-        return true to "${account.name} balance synced to ${desiredBalance.toInt()} EGP"
+        return true to "${account.name} balance synced to ${formatMoney(desiredBalance, cfg.currency, sym)}"
     }
 
     suspend fun updateSpaceTarget(space: AccountEntity, newTarget: Double) {
@@ -126,6 +142,8 @@ class MizanRepository(private val dao: MizanDao) {
         val err = BudgetRules.validateOutgoingAmount(srcAcc.name, srcBal, amount)
         if (err != null) return false to err
 
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
         dao.insertTransaction(
             TransactionEntity(
                 timestampMillis = System.currentTimeMillis(),
@@ -135,10 +153,11 @@ class MizanRepository(private val dao: MizanDao) {
                 toAccountId = toAccountId,
                 amount = amount,
                 type = TxType.TRANSFER,
-                note = note
+                note = note,
+                currency = cfg.currency
             )
         )
-        return true to "Moved ${amount.toInt()} EGP"
+        return true to "Moved ${formatMoney(amount, cfg.currency, sym)}"
     }
 
     suspend fun createSpace(
@@ -148,6 +167,7 @@ class MizanRepository(private val dao: MizanDao) {
         iconKey: String = "savings"
     ) {
         if (name.isBlank()) return
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
         val count = dao.getAccountsOnce().size
         dao.insertAccount(
             AccountEntity(
@@ -155,6 +175,7 @@ class MizanRepository(private val dao: MizanDao) {
                 iconKey = iconKey,
                 colorHex = colorHex,
                 initialBalance = 0.0,
+                currency = cfg.currency,
                 sortOrder = 10 + count,
                 isSpace = true,
                 targetAmount = targetAmount.coerceAtLeast(0.0)
@@ -169,8 +190,10 @@ class MizanRepository(private val dao: MizanDao) {
         cycleLabel: String,
         cycleKey: String = ""
     ): Pair<Boolean, String> {
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
         val totalNeeded = rentAmount.coerceAtLeast(0.0) + savingsAmount.coerceAtLeast(0.0)
-        if (totalNeeded <= 0.0) return false to "Enter an amount above 0 EGP"
+        if (totalNeeded <= 0.0) return false to "Enter an amount above ${formatMoney(0.0, cfg.currency, sym)}"
 
         val (srcAcc, srcBal) = getAccountAndBalance(fromAccountId)
         if (srcAcc == null) return false to "Source account not found"
@@ -185,6 +208,7 @@ class MizanRepository(private val dao: MizanDao) {
                     name = "Rent Space",
                     iconKey = "rent",
                     colorHex = 0xFF38BDF8,
+                    currency = cfg.currency,
                     sortOrder = 10,
                     isSpace = true,
                     targetAmount = rentAmount
@@ -200,6 +224,7 @@ class MizanRepository(private val dao: MizanDao) {
                     name = "Savings Space",
                     iconKey = "savings",
                     colorHex = 0xFF10B981,
+                    currency = cfg.currency,
                     sortOrder = 11,
                     isSpace = true,
                     targetAmount = savingsAmount
@@ -215,13 +240,14 @@ class MizanRepository(private val dao: MizanDao) {
             txs.add(
                 TransactionEntity(
                     timestampMillis = now,
-                    title = "Payday → Rent Space",
+                    title = "Payday → ${rentSpace.name}",
                     categoryId = null,
                     accountId = fromAccountId,
                     toAccountId = rentSpace.id,
                     amount = rentAmount,
                     type = TxType.TRANSFER,
-                    note = "Cycle: $cycleLabel"
+                    note = "Cycle: $cycleLabel",
+                    currency = cfg.currency
                 )
             )
         }
@@ -229,13 +255,14 @@ class MizanRepository(private val dao: MizanDao) {
             txs.add(
                 TransactionEntity(
                     timestampMillis = now + 1,
-                    title = "Payday → Savings Space",
+                    title = "Payday → ${savingsSpace.name}",
                     categoryId = null,
                     accountId = fromAccountId,
                     toAccountId = savingsSpace.id,
                     amount = savingsAmount,
                     type = TxType.TRANSFER,
-                    note = "Cycle: $cycleLabel"
+                    note = "Cycle: $cycleLabel",
+                    currency = cfg.currency
                 )
             )
         }
@@ -254,7 +281,7 @@ class MizanRepository(private val dao: MizanDao) {
                 }
             }
         }
-        return true to "Set aside ${rentAmount.toInt()} for Rent & ${savingsAmount.toInt()} for Savings"
+        return true to "Set aside ${formatMoney(rentAmount, cfg.currency, sym)} for Rent & ${formatMoney(savingsAmount, cfg.currency, sym)} for Savings"
     }
 
     suspend fun payPlannedPaymentNow(
@@ -263,12 +290,15 @@ class MizanRepository(private val dao: MizanDao) {
         overrideAmount: Double? = null,
         overrideAccountId: Long? = null
     ): Pair<Boolean, String> {
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
         val allAccounts = dao.getAccountsOnce()
         val txs = dao.getTransactionsOnce()
         val balances = BudgetRules.computeAccountBalances(allAccounts, txs)
         val actualAmount = overrideAmount?.takeIf { it.isFinite() && it > 0.0 } ?: item.amount
 
-        val bank = allAccounts.firstOrNull { !it.isSpace && it.name.equals("Bank", ignoreCase = true) }
+        val bank = allAccounts.firstOrNull { !it.isSpace && it.iconKey.equals("bank", ignoreCase = true) }
+            ?: allAccounts.firstOrNull { !it.isSpace && it.name.equals("Bank", ignoreCase = true) }
             ?: allAccounts.firstOrNull { !it.isSpace }
             ?: allAccounts.firstOrNull()
         val fromId = if (item.type == TxType.TRANSFER) {
@@ -298,11 +328,12 @@ class MizanRepository(private val dao: MizanDao) {
                 toAccountId = toId,
                 amount = actualAmount,
                 type = item.type,
-                note = "Planned payment ($currentCycleKey)"
+                note = "Planned payment ($currentCycleKey)",
+                currency = cfg.currency
             )
         )
         dao.updatePlannedPayment(item.copy(lastPaidMonth = currentCycleKey))
-        return true to "Logged ${item.title} (${actualAmount.toInt()} EGP)"
+        return true to "Logged ${item.title} (${formatMoney(actualAmount, cfg.currency, sym)})"
     }
 
     suspend fun logWeeklyTransfer(
@@ -311,19 +342,25 @@ class MizanRepository(private val dao: MizanDao) {
         fromAccountId: Long? = null,
         toAccountId: Long? = null
     ): Pair<Boolean, String> {
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
+        val cardName = cfg.weeklyCardName.trim().ifBlank { "Telda" }
         val allAccounts = dao.getAccountsOnce()
         val txs = dao.getTransactionsOnce()
         val balances = BudgetRules.computeAccountBalances(allAccounts, txs)
 
         val bank = fromAccountId?.let { id -> allAccounts.firstOrNull { it.id == id } }
+            ?: allAccounts.firstOrNull { !it.isSpace && it.iconKey.equals("bank", ignoreCase = true) }
             ?: allAccounts.firstOrNull { !it.isSpace && it.name.equals("Bank", ignoreCase = true) }
             ?: allAccounts.firstOrNull { !it.isSpace }
             ?: return false to "Bank account not found"
         val card = toAccountId?.let { id -> allAccounts.firstOrNull { it.id == id } }
             ?: allAccounts.firstOrNull {
+                !it.isSpace && (it.name.equals(cardName, ignoreCase = true) || it.name.contains(cardName, ignoreCase = true))
+            } ?: allAccounts.firstOrNull {
                 !it.isSpace && (it.name.equals("Telda", ignoreCase = true) || it.name.contains("Telda", ignoreCase = true))
             } ?: allAccounts.firstOrNull { !it.isSpace && it.id != bank.id }
-            ?: return false to "Telda card account not found"
+            ?: return false to "$cardName account not found"
 
         if (bank.id == card.id) return false to "Choose two different wallets"
         val bankBal = balances[bank.id] ?: 0.0
@@ -339,10 +376,11 @@ class MizanRepository(private val dao: MizanDao) {
                 toAccountId = card.id,
                 amount = amount,
                 type = TxType.TRANSFER,
-                note = "Weekly card allowance transfer"
+                note = "Weekly card allowance transfer",
+                currency = cfg.currency
             )
         )
-        return true to "Moved ${amount.toInt()} EGP from ${bank.name} to ${card.name}"
+        return true to "Moved ${formatMoney(amount, cfg.currency, sym)} from ${bank.name} to ${card.name}"
     }
 
     suspend fun toggleGroceryChecked(item: GroceryItemEntity) {
@@ -405,13 +443,18 @@ class MizanRepository(private val dao: MizanDao) {
         if (checked.isEmpty()) return false to "Check items first to log your run"
         val total = finalAmount?.takeIf { it.isFinite() && it > 0.0 } ?: checked.sumOf { it.unitPrice }
 
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
+        val cardName = cfg.weeklyCardName.trim().ifBlank { "Telda" }
         val allAccounts = dao.getAccountsOnce()
         val txs = dao.getTransactionsOnce()
         val balances = BudgetRules.computeAccountBalances(allAccounts, txs)
 
         val chosen = accountId?.let { id -> allAccounts.firstOrNull { it.id == id } }
+            ?: allAccounts.firstOrNull { !it.isSpace && it.name.contains(cardName, ignoreCase = true) }
             ?: allAccounts.firstOrNull { !it.isSpace && it.name.contains("Telda", ignoreCase = true) }
             ?: allAccounts.firstOrNull { !it.isSpace && it.name.equals("Bank", ignoreCase = true) }
+            ?: allAccounts.firstOrNull { !it.isSpace }
             ?: allAccounts.first()
         val chosenBal = balances[chosen.id] ?: 0.0
         val err = BudgetRules.validateOutgoingAmount(chosen.name, chosenBal, total)
@@ -430,7 +473,8 @@ class MizanRepository(private val dao: MizanDao) {
                 accountId = chosen.id,
                 amount = total,
                 type = TxType.EXPENSE,
-                note = resolvedNote
+                note = resolvedNote,
+                currency = cfg.currency
             )
         )
         // Mark logged items as bought for THIS cycle + week so they disappear from Week X
@@ -438,7 +482,7 @@ class MizanRepository(private val dao: MizanDao) {
         checked.forEach { item ->
             dao.updateGroceryItem(item.markPurchasedIn(cycleKey, week))
         }
-        return true to "Logged ${total.toInt()} EGP from ${chosen.name} · ${checked.size} moved to Bought"
+        return true to "Logged ${formatMoney(total, cfg.currency, sym)} from ${chosen.name} · ${checked.size} moved to Bought"
     }
 
     suspend fun importCsvBytes(bytes: ByteArray): ImportSummary {
@@ -515,11 +559,12 @@ class MizanRepository(private val dao: MizanDao) {
             updatedCount++
         }
 
+        val sym = currentCfg.currencySymbol.ifBlank { currentCfg.currency }
         return ImportSummary(
             kind = CsvFileKind.BUDGET_PLAN,
             format = format,
             importedCount = updatedCount,
-            message = "Budget Plan applied: $updatedCount categories · ${newIncome.toInt()} EGP/mo"
+            message = "Budget Plan applied: $updatedCount categories · ${formatMoney(newIncome, currentCfg.currency, sym)}/mo"
         )
     }
 
@@ -693,5 +738,477 @@ class MizanRepository(private val dao: MizanDao) {
                 )
             }
         return CsvEngine.exportBudgetPlanCsv(cfg.monthlyIncome, cats)
+    }
+
+    suspend fun applyImportedPlan(plan: ImportedGrovePlan, mode: PlanApplyMode): Pair<Boolean, String> {
+        val zoneId = ZoneId.systemDefault()
+        val currentCycle = BudgetCycle.forDate(LocalDate.now(), plan.profile.monthStartDay)
+        val newConfig = BudgetConfigEntity(
+            id = 1,
+            monthlyIncome = plan.profile.monthlyIncome,
+            rentAmount = plan.profile.rentAmount,
+            savingsGoal = plan.profile.savingsGoal,
+            currency = plan.profile.currency,
+            weeklyTransferDays = plan.profile.weeklyTransferDays,
+            monthStartDay = plan.profile.monthStartDay,
+            countryCode = plan.profile.countryCode,
+            city = plan.profile.city,
+            currencySymbol = plan.profile.currencySymbol.ifBlank { plan.profile.currency },
+            weeklyCardName = plan.profile.weeklyCardName,
+            vaultsLabel = plan.profile.vaultsLabel,
+            onboardingCompleted = true,
+            dailyCalorieTarget = plan.profile.dailyCalorieTarget,
+            dailyProteinTarget = plan.profile.dailyProteinTarget,
+            appliancesCsv = plan.profile.appliances.joinToString(","),
+            dietNotes = plan.profile.dietNotes
+        )
+
+        val block: suspend () -> Unit = {
+            when (mode) {
+                PlanApplyMode.FRESH_START -> {
+                    dao.clearTransactions()
+                    dao.clearPlannedPayments()
+                    dao.clearGroceryItems()
+                    dao.clearRecipes()
+                    dao.clearMealPlanDays()
+                    dao.clearKitchenWeekNotes()
+                    dao.clearCategories()
+                    dao.clearAccounts()
+
+                    dao.upsertConfig(newConfig)
+
+                    val willInsertSalaryTx = plan.profile.monthlyIncome > 0.0
+                    val primaryBankIdx = plan.accounts
+                        .indexOfFirst { !it.isSpace && it.iconKey.equals("bank", ignoreCase = true) }
+                        .takeIf { it >= 0 }
+                        ?: plan.accounts.indexOfFirst { !it.isSpace }
+
+                    val accountsByName = mutableMapOf<String, AccountEntity>()
+                    var primaryBankId: Long? = null
+                    plan.accounts.forEachIndexed { idx, acc ->
+                        val isPrimaryBank = idx == primaryBankIdx
+                        val entity = AccountEntity(
+                            name = acc.name,
+                            iconKey = acc.iconKey,
+                            colorHex = acc.colorHex,
+                            initialBalance = if (isPrimaryBank && willInsertSalaryTx) 0.0 else acc.initialBalance,
+                            currency = plan.profile.currency,
+                            sortOrder = idx,
+                            isSpace = acc.isSpace,
+                            targetAmount = acc.targetAmount
+                        )
+                        val id = dao.insertAccount(entity)
+                        accountsByName[acc.name.trim().lowercase()] = entity.copy(id = id)
+                        if (isPrimaryBank) primaryBankId = id
+                    }
+
+                    if (willInsertSalaryTx && primaryBankId != null) {
+                        dao.insertTransaction(
+                            TransactionEntity(
+                                timestampMillis = currentCycle.startMillis(zoneId),
+                                title = "Monthly Salary",
+                                categoryId = null,
+                                accountId = primaryBankId!!,
+                                amount = plan.profile.monthlyIncome,
+                                type = TxType.INCOME,
+                                note = "Cycle opening salary (${currentCycle.formatLabel()})",
+                                currency = plan.profile.currency
+                            )
+                        )
+                    }
+
+                    val categoriesByName = mutableMapOf<String, CategoryEntity>()
+                    plan.categories.forEachIndexed { idx, cat ->
+                        val entity = CategoryEntity(
+                            name = cat.name,
+                            iconKey = cat.iconKey,
+                            colorHex = cat.colorHex,
+                            monthlyBudget = cat.monthlyBudget,
+                            pocketGroup = cat.pocketGroup,
+                            sortOrder = idx,
+                            isFlexiblePot = cat.isFlexiblePot
+                        )
+                        val id = dao.insertCategory(entity)
+                        categoriesByName[cat.name.trim().lowercase()] = entity.copy(id = id)
+                    }
+
+                    val fallbackAccId = primaryBankId ?: accountsByName.values.firstOrNull()?.id ?: 1L
+                    plan.plannedBills.forEach { bill ->
+                        val accId = resolveAccountId(bill.accountName, accountsByName, fallbackAccId)
+                        val catId = resolveCategoryId(bill.categoryName, categoriesByName)
+                        val isSalaryBill = willInsertSalaryTx &&
+                            bill.type == TxType.INCOME &&
+                            (bill.title.contains("Salary", ignoreCase = true) ||
+                                bill.title.contains("Income", ignoreCase = true) ||
+                                abs(bill.amount - plan.profile.monthlyIncome) < 0.01)
+                        dao.insertPlannedPayment(
+                            PlannedPaymentEntity(
+                                title = bill.title,
+                                amount = bill.amount,
+                                categoryId = catId,
+                                accountId = accId,
+                                dayOfMonth = bill.dayOfMonth.coerceIn(1, 28),
+                                type = bill.type,
+                                lastPaidMonth = if (isSalaryBill) currentCycle.key else "",
+                                isActive = true
+                            )
+                        )
+                    }
+
+                    insertKitchenDataFromPlan(plan)
+                }
+
+                PlanApplyMode.KEEP_TRANSACTIONS -> {
+                    dao.upsertConfig(newConfig)
+
+                    val existingAccounts = dao.getAccountsOnce()
+                    val accountsByName = existingAccounts.associateBy { it.name.trim().lowercase() }.toMutableMap()
+                    var nextAccSort = (existingAccounts.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                    plan.accounts.forEach { acc ->
+                        val key = acc.name.trim().lowercase()
+                        val match = accountsByName[key]
+                        if (match != null) {
+                            val updated = match.copy(
+                                targetAmount = acc.targetAmount,
+                                currency = plan.profile.currency,
+                                isSpace = acc.isSpace
+                            )
+                            dao.updateAccount(updated)
+                            accountsByName[key] = updated
+                        } else {
+                            val created = AccountEntity(
+                                name = acc.name,
+                                iconKey = acc.iconKey,
+                                colorHex = acc.colorHex,
+                                initialBalance = acc.initialBalance,
+                                currency = plan.profile.currency,
+                                sortOrder = nextAccSort++,
+                                isSpace = acc.isSpace,
+                                targetAmount = acc.targetAmount
+                            )
+                            val id = dao.insertAccount(created)
+                            accountsByName[key] = created.copy(id = id)
+                        }
+                    }
+
+                    val existingCategories = dao.getCategoriesOnce()
+                    val categoriesByName = existingCategories.associateBy { it.name.trim().lowercase() }.toMutableMap()
+                    plan.categories.forEachIndexed { idx, cat ->
+                        val key = cat.name.trim().lowercase()
+                        val match = categoriesByName[key]
+                        if (match != null) {
+                            val updated = match.copy(
+                                monthlyBudget = cat.monthlyBudget,
+                                pocketGroup = cat.pocketGroup,
+                                isFlexiblePot = cat.isFlexiblePot,
+                                iconKey = cat.iconKey,
+                                colorHex = cat.colorHex,
+                                sortOrder = idx
+                            )
+                            dao.updateCategory(updated)
+                            categoriesByName[key] = updated
+                        } else {
+                            val created = CategoryEntity(
+                                name = cat.name,
+                                iconKey = cat.iconKey,
+                                colorHex = cat.colorHex,
+                                monthlyBudget = cat.monthlyBudget,
+                                pocketGroup = cat.pocketGroup,
+                                sortOrder = idx,
+                                isFlexiblePot = cat.isFlexiblePot
+                            )
+                            val id = dao.insertCategory(created)
+                            categoriesByName[key] = created.copy(id = id)
+                        }
+                    }
+
+                    val paidTitlesThisCycle = dao.getPlannedPaymentsOnce()
+                        .filter { it.lastPaidMonth == currentCycle.key }
+                        .map { it.title.trim().lowercase() }
+                        .toSet()
+                    dao.clearPlannedPayments()
+
+                    val fallbackAccId = accountsByName.values
+                        .firstOrNull { !it.isSpace && it.iconKey.equals("bank", ignoreCase = true) }?.id
+                        ?: accountsByName.values.firstOrNull { !it.isSpace }?.id
+                        ?: accountsByName.values.firstOrNull()?.id
+                        ?: 1L
+
+                    plan.plannedBills.forEach { bill ->
+                        val accId = resolveAccountId(bill.accountName, accountsByName, fallbackAccId)
+                        val catId = resolveCategoryId(bill.categoryName, categoriesByName)
+                        val wasPaid = bill.title.trim().lowercase() in paidTitlesThisCycle
+                        dao.insertPlannedPayment(
+                            PlannedPaymentEntity(
+                                title = bill.title,
+                                amount = bill.amount,
+                                categoryId = catId,
+                                accountId = accId,
+                                dayOfMonth = bill.dayOfMonth.coerceIn(1, 28),
+                                type = bill.type,
+                                lastPaidMonth = if (wasPaid) currentCycle.key else "",
+                                isActive = true
+                            )
+                        )
+                    }
+
+                    dao.clearGroceryItems()
+                    dao.clearRecipes()
+                    dao.clearMealPlanDays()
+                    dao.clearKitchenWeekNotes()
+                    insertKitchenDataFromPlan(plan)
+                }
+            }
+        }
+
+        if (db != null) db.withTransaction { block() } else block()
+        return true to "Applied ${plan.profile.currency} plan (${plan.categories.size} categories, ${plan.recipes.size} recipes)"
+    }
+
+    suspend fun exportCurrentPlanJson(): ByteArray {
+        val cfg = dao.getConfigOnce() ?: BudgetConfigEntity()
+        val accs = dao.getAccountsOnce()
+        val cats = dao.getCategoriesOnce()
+        val bills = dao.getPlannedPaymentsOnce()
+        val groceries = dao.getGroceryItemsOnce()
+        val recipeEntities = dao.getRecipesOnce()
+        val mealDays = dao.getMealPlanDaysOnce()
+        val weekNotes = dao.getKitchenWeekNotesOnce()
+
+        val accMap = accs.associateBy { it.id }
+        val catMap = cats.associateBy { it.id }
+
+        val profile = ImportedProfile(
+            countryCode = cfg.countryCode,
+            city = cfg.city,
+            currency = cfg.currency,
+            currencySymbol = cfg.currencySymbol.ifBlank { cfg.currency },
+            monthlyIncome = cfg.monthlyIncome,
+            monthStartDay = cfg.monthStartDay,
+            weeklyTransferDays = cfg.weeklyTransferDays,
+            rentAmount = cfg.rentAmount,
+            savingsGoal = cfg.savingsGoal,
+            weeklyCardName = cfg.weeklyCardName,
+            vaultsLabel = cfg.vaultsLabel,
+            dailyCalorieTarget = cfg.dailyCalorieTarget,
+            dailyProteinTarget = cfg.dailyProteinTarget,
+            appliances = cfg.appliancesCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+            dietNotes = cfg.dietNotes
+        )
+
+        val importedAccounts = accs.map { a ->
+            ImportedAccount(
+                name = a.name,
+                iconKey = a.iconKey,
+                colorHex = a.colorHex,
+                isSpace = a.isSpace,
+                initialBalance = a.initialBalance,
+                targetAmount = a.targetAmount
+            )
+        }
+
+        val importedCategories = cats.map { c ->
+            ImportedCategory(
+                name = c.name,
+                iconKey = c.iconKey,
+                colorHex = c.colorHex,
+                monthlyBudget = c.monthlyBudget,
+                pocketGroup = c.pocketGroup,
+                isFlexiblePot = c.isFlexiblePot
+            )
+        }
+
+        val importedBills = bills.filter { it.isActive }.map { b ->
+            ImportedPlannedBill(
+                title = b.title,
+                amount = b.amount,
+                dayOfMonth = b.dayOfMonth,
+                type = b.type,
+                accountName = accMap[b.accountId]?.name ?: "",
+                categoryName = b.categoryId?.let { catMap[it]?.name }
+            )
+        }
+
+        val importedGroceries = groceries.map { g ->
+            ImportedGrocery(
+                name = g.name,
+                store = g.store,
+                weekNumber = g.weekNumber,
+                quantityLabel = g.quantityLabel,
+                unitPrice = g.unitPrice
+            )
+        }
+
+        val importedRecipes = recipeEntities.map { entity ->
+            val r = entity.toDomainRecipe()
+            ImportedRecipe(
+                id = r.id,
+                title = r.title,
+                category = r.category,
+                appliances = r.appliances,
+                prepMinutes = r.prepMinutes,
+                cookMinutes = r.cookMinutes,
+                tempLabel = r.tempLabel,
+                caloriesKcal = r.caloriesKcal,
+                proteinGrams = r.proteinGrams,
+                estCost = r.estCost,
+                servings = r.servings,
+                ingredients = r.ingredients.map { ing ->
+                    ImportedIngredient(
+                        name = ing.name,
+                        qty = ing.qty,
+                        estPrice = ing.estPriceEgp,
+                        store = ing.store,
+                        isPantryStaple = ing.isPantryStaple
+                    )
+                },
+                steps = r.steps,
+                proTip = r.proTip
+            )
+        }
+
+        val notesByWeek = weekNotes.associateBy { it.weekNumber }
+        val daysByWeek = mealDays.groupBy { it.weekNumber }
+        val weekNumbers = (notesByWeek.keys + daysByWeek.keys).toSortedSet()
+        val importedWeekPlans = weekNumbers.map { wk ->
+            val note = notesByWeek[wk]
+            val days = daysByWeek[wk].orEmpty().sortedBy { it.dayIndex }.map { d ->
+                ImportedMealDay(
+                    day = d.dayName,
+                    breakfast = d.breakfast,
+                    breakfastRecipeId = d.breakfastRecipeId,
+                    lunch = d.lunch,
+                    lunchRecipeId = d.lunchRecipeId,
+                    dinner = d.dinner,
+                    dinnerRecipeId = d.dinnerRecipeId,
+                    appliances = d.appliances,
+                    tip = d.tip
+                )
+            }
+            ImportedWeekPlan(
+                weekNumber = wk,
+                prepTitle = note?.prepTitle ?: "Week $wk Prep",
+                prepSubtitle = note?.prepSubtitle ?: "",
+                prepItems = note?.decodePrepItems() ?: emptyList(),
+                grocerySplit = note?.decodeGrocerySplit() ?: emptyList(),
+                days = days
+            )
+        }
+
+        val plan = ImportedGrovePlan(
+            schemaVersion = 1,
+            profile = profile,
+            accounts = importedAccounts,
+            categories = importedCategories,
+            plannedBills = importedBills,
+            groceries = importedGroceries,
+            recipes = importedRecipes,
+            weekPlans = importedWeekPlans
+        )
+        return PlanImportEngine.exportToJson(plan).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun resolveAccountId(
+        accountName: String,
+        accountsByName: Map<String, AccountEntity>,
+        fallbackId: Long
+    ): Long {
+        val key = accountName.trim().lowercase()
+        if (key.isEmpty()) return fallbackId
+        return accountsByName[key]?.id
+            ?: accountsByName.entries.firstOrNull { it.key.contains(key) || key.contains(it.key) }?.value?.id
+            ?: fallbackId
+    }
+
+    private fun resolveCategoryId(
+        categoryName: String?,
+        categoriesByName: Map<String, CategoryEntity>
+    ): Long? {
+        val key = categoryName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return categoriesByName[key]?.id
+            ?: categoriesByName.entries.firstOrNull { it.key.contains(key) || key.contains(it.key) }?.value?.id
+    }
+
+    private suspend fun insertKitchenDataFromPlan(plan: ImportedGrovePlan) {
+        if (plan.groceries.isNotEmpty()) {
+            dao.insertGroceryItems(
+                plan.groceries.mapIndexed { idx, g ->
+                    GroceryItemEntity(
+                        name = g.name,
+                        store = g.store,
+                        weekNumber = g.weekNumber.coerceIn(0, 4),
+                        quantityLabel = g.quantityLabel,
+                        unitPrice = g.unitPrice,
+                        isChecked = false,
+                        sortOrder = idx
+                    )
+                }
+            )
+        }
+        if (plan.recipes.isNotEmpty()) {
+            val recipeEntities = plan.recipes.mapIndexed { idx, r ->
+                Recipe(
+                    id = r.id,
+                    title = r.title,
+                    category = r.category,
+                    appliances = r.appliances,
+                    prepMinutes = r.prepMinutes,
+                    cookMinutes = r.cookMinutes,
+                    tempLabel = r.tempLabel,
+                    caloriesKcal = r.caloriesKcal,
+                    proteinGrams = r.proteinGrams,
+                    estCostEgp = r.estCost.roundToInt(),
+                    servings = r.servings.coerceAtLeast(1),
+                    ingredients = r.ingredients.map { ing ->
+                        RecipeIngredient(
+                            name = ing.name,
+                            qty = ing.qty,
+                            estPriceEgp = ing.estPrice,
+                            store = ing.store,
+                            ingredientKeys = KitchenPantry.classifyItemName(ing.name),
+                            isPantryStaple = ing.isPantryStaple
+                        )
+                    },
+                    steps = r.steps,
+                    proTip = r.proTip,
+                    estCost = r.estCost
+                ).toEntity(sortOrder = idx)
+            }
+            dao.insertRecipes(recipeEntities)
+        }
+        val mealDays = plan.weekPlans.flatMap { wk ->
+            val wkNum = wk.weekNumber.coerceIn(1, 4)
+            wk.days.mapIndexed { dayIndex, d ->
+                MealPlanDayEntity(
+                    weekNumber = wkNum,
+                    dayIndex = dayIndex,
+                    dayName = d.day,
+                    breakfast = d.breakfast,
+                    breakfastRecipeId = d.breakfastRecipeId,
+                    lunch = d.lunch,
+                    lunchRecipeId = d.lunchRecipeId,
+                    dinner = d.dinner,
+                    dinnerRecipeId = d.dinnerRecipeId,
+                    appliances = d.appliances,
+                    tip = d.tip
+                )
+            }
+        }
+        if (mealDays.isNotEmpty()) {
+            dao.insertMealPlanDays(mealDays)
+        }
+        val weekNotes = plan.weekPlans.map { wk ->
+            val wkNum = wk.weekNumber.coerceIn(1, 4)
+            KitchenWeekNoteEntity(
+                weekNumber = wkNum,
+                prepTitle = wk.prepTitle,
+                prepSubtitle = wk.prepSubtitle,
+                prepItemsJson = encodePrepItems(wk.prepItems),
+                grocerySplitJson = encodeGrocerySplit(wk.grocerySplit)
+            )
+        }
+        if (weekNotes.isNotEmpty()) {
+            dao.insertKitchenWeekNotes(weekNotes)
+        }
     }
 }

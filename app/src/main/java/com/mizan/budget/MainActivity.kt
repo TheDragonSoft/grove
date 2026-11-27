@@ -13,8 +13,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.*
@@ -30,16 +32,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mizan.budget.data.local.PlannedPaymentEntity
 import com.mizan.budget.data.local.TransactionEntity
+import com.mizan.budget.data.onboarding.CountryProfiles
+import com.mizan.budget.data.onboarding.OnboardingProfile
 import com.mizan.budget.ui.MizanViewModel
 import com.mizan.budget.ui.components.*
 import com.mizan.budget.ui.screens.BudgetsScreen
 import com.mizan.budget.ui.screens.EditConfigDialog
 import com.mizan.budget.ui.screens.GroceriesScreen
 import com.mizan.budget.ui.screens.HomeScreen
+import com.mizan.budget.ui.screens.OnboardingWizardScreen
 import com.mizan.budget.ui.screens.TransactionsScreen
+import com.mizan.budget.ui.theme.CurrencyDisplay
+import com.mizan.budget.ui.theme.LocalCurrency
 import com.mizan.budget.ui.theme.MizanTheme
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.mizanColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,6 +103,14 @@ fun MizanAppRoot(
     val scheme = MaterialTheme.colorScheme
     val ext = MaterialTheme.mizanColors
 
+    val sym = state.config.currencySymbol.ifBlank { state.config.currency }
+    val curDisplay = CurrencyDisplay(
+        code = state.config.currency,
+        symbol = sym,
+        isPrefix = CountryProfiles.isPrefixSymbol(state.config.currency, sym)
+    )
+
+    var showOnboardingWizard by rememberSaveable { mutableStateOf(false) }
     var currentTabOrdinal by rememberSaveable { mutableIntStateOf(MizanTab.HOME.ordinal) }
     val currentTab = MizanTab.entries.getOrElse(currentTabOrdinal) { MizanTab.HOME }
     var showingInsights by rememberSaveable { mutableStateOf(false) }
@@ -126,13 +141,6 @@ fun MizanAppRoot(
     LaunchedEffect(Unit) {
         vm.snackbar.collect { msg ->
             snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-        }
-    }
-
-    BackHandler(enabled = showingInsights || drawerState.isOpen) {
-        when {
-            drawerState.isOpen -> scope.launch { drawerState.close() }
-            showingInsights -> showingInsights = false
         }
     }
 
@@ -185,6 +193,24 @@ fun MizanAppRoot(
         }
     }
 
+    val exportPlanJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) { vm.buildExportPlanJsonBytes() }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    }
+                    vm.notifyMessage("Exported grove-plan-v1.json")
+                } catch (e: Exception) {
+                    vm.notifyMessage("Export failed: ${e.message}")
+                }
+            }
+        }
+    }
+
     val launchImport = {
         importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*", "*/*"))
     }
@@ -196,187 +222,293 @@ fun MizanAppRoot(
     }
     val openDrawer = { scope.launch { drawerState.open() }; Unit }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = scheme.surfaceContainerLow,
-                drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
-                modifier = Modifier.width(312.dp)
-            ) {
-                // Top Brand Identity Bento Card
+    CompositionLocalProvider(LocalCurrency provides curDisplay) {
+        when {
+            !state.isLoaded -> {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            ExpressiveShapeBadge(
-                                polygon = MaterialShapes.Cookie9Sided,
-                                containerColor = scheme.primary,
-                                size = 44.dp
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Eco,
-                                    contentDescription = null,
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column {
-                                Text("Grove", style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    state.currentCycle.formatLabel(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onPrimaryContainer.copy(alpha = 0.78f)
-                                )
-                            }
-                        }
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {}
+            }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerLowest.copy(alpha = 0.78f),
-                            contentColor = scheme.onSurface
-                        ) {
-                            Text(
-                                text = "Net Worth · ${formatEgp(state.totalNetWorth)}",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFeatureSettings = TabularFeatureSettings
-                                ),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+            !state.onboardingCompleted || showOnboardingWizard -> {
+                val cfg = state.config
+                val initialProfile = remember(cfg, state.onboardingCompleted, state.mainAccounts) {
+                    if (state.onboardingCompleted) {
+                        val preset = CountryProfiles.byCode(cfg.countryCode)
+                        val bankAccName = state.mainAccounts.firstOrNull {
+                            it.account.iconKey.equals("bank", ignoreCase = true)
+                        }?.account?.name
+                            ?: state.mainAccounts.firstOrNull {
+                                !it.account.name.equals(cfg.weeklyCardName, ignoreCase = true) &&
+                                    !it.account.name.equals("Cash", ignoreCase = true)
+                            }?.account?.name
+                            ?: preset.defaultBankName
+                        val hasCash = state.mainAccounts.any {
+                            it.account.iconKey.equals("cash", ignoreCase = true) ||
+                                it.account.name.equals("Cash", ignoreCase = true)
                         }
+                        val parsedAppliances = cfg.appliancesCsv
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .toSet()
+                        OnboardingProfile(
+                            countryCode = cfg.countryCode.ifBlank { "EG" },
+                            countryName = preset.name,
+                            city = cfg.city.ifBlank { preset.defaultCity },
+                            currencyCode = cfg.currency.ifBlank { preset.currencyCode },
+                            currencySymbol = cfg.currencySymbol.ifBlank { cfg.currency.ifBlank { preset.currencySymbol } },
+                            monthlyIncome = cfg.monthlyIncome,
+                            monthStartDay = cfg.monthStartDay.coerceIn(1, 28),
+                            rentAmount = cfg.rentAmount,
+                            savingsGoal = cfg.savingsGoal,
+                            bankName = bankAccName,
+                            weeklyCardName = cfg.weeklyCardName.ifBlank { preset.defaultWeeklyCardName },
+                            includeCash = hasCash,
+                            vaultsLabel = cfg.vaultsLabel.ifBlank { preset.defaultVaultsLabel },
+                            appliances = parsedAppliances.ifEmpty { setOf("Air Fryer", "Microwave", "Rice Cooker") },
+                            dailyCalorieTarget = cfg.dailyCalorieTarget,
+                            dailyProteinTarget = cfg.dailyProteinTarget,
+                            foodNotes = cfg.dietNotes
+                        )
+                    } else {
+                        OnboardingProfile()
+                    }
+                }
+                OnboardingWizardScreen(
+                    isRerun = state.onboardingCompleted,
+                    initialProfile = initialProfile,
+                    onClose = if (state.onboardingCompleted) ({ showOnboardingWizard = false }) else null,
+                    onApplyPlan = { plan, mode ->
+                        val ok = vm.applyImportedPlan(plan, mode)
+                        if (ok) showOnboardingWizard = false
+                        ok
+                    }
+                )
+            }
+
+            else -> {
+                BackHandler(enabled = showingInsights || drawerState.isOpen) {
+                    when {
+                        drawerState.isOpen -> scope.launch { drawerState.close() }
+                        showingInsights -> showingInsights = false
                     }
                 }
 
-                Spacer(Modifier.height(4.dp))
-
-                val itemColors = NavigationDrawerItemDefaults.colors(
-                    selectedContainerColor = scheme.secondaryContainer,
-                    selectedIconColor = scheme.onSecondaryContainer,
-                    selectedTextColor = scheme.onSecondaryContainer,
-                    unselectedIconColor = scheme.onSurfaceVariant,
-                    unselectedTextColor = scheme.onSurface
-                )
-
-                MizanTab.entries.forEach { tab ->
-                    NavigationDrawerItem(
-                        label = { Text(tab.label, style = MaterialTheme.typography.titleSmall) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        selected = !showingInsights && currentTab == tab,
-                        colors = itemColors,
-                        shape = CircleShape,
-                        onClick = {
-                            showingInsights = false
-                            currentTabOrdinal = tab.ordinal
-                            scope.launch { drawerState.close() }
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                    )
-                }
-
-                NavigationDrawerItem(
-                    label = { Text("Activity & Insights", style = MaterialTheme.typography.titleSmall) },
-                    icon = { Icon(Icons.Rounded.DonutLarge, contentDescription = null) },
-                    selected = showingInsights,
-                    colors = itemColors,
-                    shape = CircleShape,
-                    onClick = {
-                        showingInsights = true
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
-                HorizontalDivider(
-                    color = scheme.outlineVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-                )
-
-                Text(
-                    text = "TOOLS",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 28.dp, bottom = 6.dp)
-                )
-
-                NavigationDrawerItem(
-                    label = { Text("Payday Split", style = MaterialTheme.typography.titleSmall) },
-                    icon = { Icon(Icons.Rounded.Bolt, contentDescription = null) },
-                    badge = {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (state.paydaySplitDoneThisCycle) ext.incomeContainer else scheme.tertiaryContainer,
-                            contentColor = if (state.paydaySplitDoneThisCycle) ext.onIncomeContainer else scheme.onTertiaryContainer
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet(
+                            drawerContainerColor = scheme.surfaceContainerLow,
+                            drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
+                            modifier = Modifier.width(312.dp)
                         ) {
-                            Text(
-                                text = if (state.paydaySplitDoneThisCycle) "Done" else "Pending",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                // Top Brand Identity Bento Card
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = scheme.primaryContainer,
+                                    contentColor = scheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveShapeBadge(
+                                                polygon = MaterialShapes.Cookie9Sided,
+                                                containerColor = scheme.primary,
+                                                size = 44.dp
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Eco,
+                                                    contentDescription = null,
+                                                    tint = scheme.onPrimary,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Column {
+                                                Text("Grove", style = MaterialTheme.typography.headlineSmall)
+                                                Text(
+                                                    state.currentCycle.formatLabel(),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = scheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = scheme.surfaceContainerLowest.copy(alpha = 0.78f),
+                                            contentColor = scheme.onSurface
+                                        ) {
+                                            Text(
+                                                text = "Net Worth · ${formatCurrency(state.totalNetWorth)}",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFeatureSettings = TabularFeatureSettings
+                                                ),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(4.dp))
+
+                                val itemColors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = scheme.secondaryContainer,
+                                    selectedIconColor = scheme.onSecondaryContainer,
+                                    selectedTextColor = scheme.onSecondaryContainer,
+                                    unselectedIconColor = scheme.onSurfaceVariant,
+                                    unselectedTextColor = scheme.onSurface
+                                )
+
+                                MizanTab.entries.forEach { tab ->
+                                    NavigationDrawerItem(
+                                        label = { Text(tab.label, style = MaterialTheme.typography.titleSmall) },
+                                        icon = { Icon(tab.icon, contentDescription = null) },
+                                        selected = !showingInsights && currentTab == tab,
+                                        colors = itemColors,
+                                        shape = CircleShape,
+                                        onClick = {
+                                            showingInsights = false
+                                            currentTabOrdinal = tab.ordinal
+                                            scope.launch { drawerState.close() }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                    )
+                                }
+
+                                NavigationDrawerItem(
+                                    label = { Text("Activity & Insights", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.DonutLarge, contentDescription = null) },
+                                    selected = showingInsights,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        showingInsights = true
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                HorizontalDivider(
+                                    color = scheme.outlineVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                                )
+
+                                Text(
+                                    text = "TOOLS",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 28.dp, bottom = 6.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("Payday Split", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.Bolt, contentDescription = null) },
+                                    badge = {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (state.paydaySplitDoneThisCycle) ext.incomeContainer else scheme.tertiaryContainer,
+                                            contentColor = if (state.paydaySplitDoneThisCycle) ext.onIncomeContainer else scheme.onTertiaryContainer
+                                        ) {
+                                            Text(
+                                                text = if (state.paydaySplitDoneThisCycle) "Done" else "Pending",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        showPaydaySplitSheet = true
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("CSV Import & Export", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        showCsvHub = true
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("Plan & Cycle Settings", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        showConfigDialog = true
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("AI Setup Wizard", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        showOnboardingWizard = true
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("Export Plan JSON", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        exportPlanJsonLauncher.launch("grove-plan-v1.json")
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = { Text("How Grove Works (Guide)", style = MaterialTheme.typography.titleSmall) },
+                                    icon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                                    selected = false,
+                                    colors = itemColors,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        showGuideSheet = true
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+                            }
                         }
-                    },
-                    selected = false,
-                    colors = itemColors,
-                    shape = CircleShape,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        showPaydaySplitSheet = true
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
-                NavigationDrawerItem(
-                    label = { Text("CSV Import & Export", style = MaterialTheme.typography.titleSmall) },
-                    icon = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
-                    selected = false,
-                    colors = itemColors,
-                    shape = CircleShape,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        showCsvHub = true
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
-                NavigationDrawerItem(
-                    label = { Text("Plan & Cycle Settings", style = MaterialTheme.typography.titleSmall) },
-                    icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                    selected = false,
-                    colors = itemColors,
-                    shape = CircleShape,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        showConfigDialog = true
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
-                NavigationDrawerItem(
-                    label = { Text("How Grove Works (Guide)", style = MaterialTheme.typography.titleSmall) },
-                    icon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
-                    selected = false,
-                    colors = itemColors,
-                    shape = CircleShape,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        showGuideSheet = true
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-            }
-        }
-    ) {
+                    }
+                ) {
         // Edge-to-edge root Box: content scrolls behind Google Photos Floating Bottom Bar
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
@@ -473,7 +605,10 @@ fun MizanAppRoot(
                                 onRequestPayPlanned = { bill -> confirmingBill = bill },
                                 onAddPlanned = vm::addPlannedPayment,
                                 onDeletePlanned = vm::deletePlannedPayment,
-                                onLogFlexibleSpend = vm::logFlexibleSpend
+                                onLogFlexibleSpend = vm::logFlexibleSpend,
+                                onToggleCategoryFlexible = { cat, flex ->
+                                    vm.updateCategoryBudget(cat, cat.monthlyBudget, flex)
+                                }
                             )
 
                             MizanTab.KITCHEN -> GroceriesScreen(
@@ -596,6 +731,7 @@ fun MizanAppRoot(
 
     if (showAddSpaceSheet) {
         AddSpaceSheet(
+            vaultsLabel = state.config.vaultsLabel,
             onDismiss = { showAddSpaceSheet = false },
             onCreate = { name, target, colorHex, iconKey ->
                 vm.createSpace(name, target, colorHex, iconKey)
@@ -638,6 +774,7 @@ fun MizanAppRoot(
         WeeklyTeldaTopUpSheet(
             suggestedAmount = (state.pocket3Budget / 4.0).coerceAtLeast(0.0),
             mainAccounts = state.mainAccounts,
+            weeklyCardName = state.config.weeklyCardName,
             onDismiss = { showWeeklyTopUpSheet = false },
             onConfirmTransfer = { fromId, toId, amt ->
                 scope.launch {
@@ -664,12 +801,17 @@ fun MizanAppRoot(
         )
     }
 
-    if (showGuideSheet) {
-        GroveGuideSheet(
-            onDismiss = {
-                showGuideSheet = false
-                onMarkGuideSeen()
+                if (showGuideSheet) {
+                    GroveGuideSheet(
+                        weeklyCardName = state.config.weeklyCardName,
+                        vaultsLabel = state.config.vaultsLabel,
+                        onDismiss = {
+                            showGuideSheet = false
+                            onMarkGuideSeen()
+                        }
+                    )
+                }
             }
-        )
+        }
     }
 }

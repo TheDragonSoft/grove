@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 class MizanApplication : Application() {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val database by lazy { MizanDatabase.getInstance(this) }
-    val repository by lazy { MizanRepository(database.dao()) }
+    val repository by lazy { MizanRepository(database.dao(), database) }
 
     override fun onCreate() {
         super.onCreate()
