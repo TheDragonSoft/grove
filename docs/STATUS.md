@@ -4,8 +4,8 @@ _Live snapshot & canonical verification commands (`<= 100` lines, enforced by `a
 
 ## Snapshot
 
-- **Current Version:** `2.3.2` (`versionCode = 20302`, source of truth: `version.json`)
-- **Android Stack:** AGP `8.9.3` · Kotlin `2.2.20` · Compose BOM `2026.03.01` · Material 3 `1.5.0-alpha16` · Room `2.8.5` (DB v3) · `compileSdk = 36`
+- **Current Version:** `2.4.0` (`versionCode = 20400`, source of truth: `version.json`)
+- **Android Stack:** AGP `8.9.3` · Kotlin `2.2.20` · Compose BOM `2026.03.01` · Material 3 `1.5.0-alpha16` · Room `2.8.5` (DB v4) · `compileSdk = 36`
 - **Primary Remote:** `origin` = Forgejo (`git@forgejo:GordyTheKat/grove.git`, auto-mirrored to GitHub `TheDragonSoft/grove`)
 - **CI:** Fast Android checks & APK artifacts in `.forgejo/workflows/devbox-ci.yml` (`devbox-host`)
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.mizan.budget"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20302
-        versionName = "2.3.2"
+        versionCode = 20400
+        versionName = "2.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

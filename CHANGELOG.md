@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to **Grove** are recorded here via `agent-kit rollup`.
+All notable changes to grove are documented here.
+
+## [2.4.0] — 2026-11-27
+
+### Summaries
+
+- **[android, docs]** Add universal 5-step AI onboarding wizard, 12+ country presets, grove-plan-v1 JSON import/export, Room v4 dynamic Kitchen, multi-currency, flexible pot toggle, and always-on calories and protein
+
+### Features
+
+- `ab97f6a` feat(onboarding): merge universal AI setup wizard and dynamic DB kitchen
+- `4937863` feat(onboarding): add universal AI setup wizard, multi-currency and dynamic DB kitchen
 
 ## [2.3.2] - 2026-11-27
 
