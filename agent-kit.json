@@ -1,0 +1,53 @@
+{
+  "name": "grove",
+  "stacks": ["android"],
+  "versionFile": "version.json",
+  "versionSinks": [
+    {
+      "name": "Android Gradle (versionName + versionCode)",
+      "path": "app/build.gradle.kts",
+      "type": "gradle"
+    }
+  ],
+  "surfaces": [
+    { "name": "android", "prefixes": ["app/", "gradle/", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"] },
+    { "name": "tooling", "prefixes": ["tooling/", "scripts/"] },
+    { "name": "ci", "prefixes": [".forgejo/", ".github/"] },
+    { "name": "docs", "prefixes": ["docs/", "changes/"], "extensions": [".md"] }
+  ],
+  "gates": {
+    "always": [
+      "agent-kit version --check",
+      "agent-kit gate --hook pre-commit"
+    ],
+    "android": [
+      "./gradlew testDebugUnitTest assembleDebug --no-daemon"
+    ]
+  },
+  "forgejo": {
+    "remote": "origin",
+    "host": "forgejo",
+    "owner": "GordyTheKat",
+    "ciRunner": "devbox-host"
+  },
+  "docs": {
+    "enforce": true,
+    "allowlist": ["README.md", "STATUS.md", "architecture.md", "testing.md", "release.md"],
+    "allowedDirs": ["adr", "worklog", "screenshots"],
+    "triggers": [
+      { "prefixes": [".forgejo/", ".github/"], "doc": "docs/release.md" },
+      { "prefixes": ["app/src/main/"], "doc": "docs/architecture.md" },
+      { "prefixes": ["app/src/test/", "performance/"], "doc": "docs/testing.md" }
+    ],
+    "budgets": {
+      "AGENTS.md": 120,
+      "CLAUDE.md": 25,
+      "CONTRIBUTING.md": 40,
+      "docs/README.md": 90,
+      "docs/STATUS.md": 100,
+      "docs/architecture.md": 180,
+      "docs/testing.md": 200,
+      "docs/release.md": 120
+    }
+  }
+}

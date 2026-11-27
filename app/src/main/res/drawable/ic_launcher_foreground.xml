@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Material 3 Expressive 4-lobe Botanical Mint Clover -->
+    <path
+        android:fillColor="#FFB3F2D2"
+        android:pathData="M73.50,54.00 C73.50,56.91 75.24,59.65 75.06,62.73 C74.89,65.80 74.51,70.40 72.46,72.46 C70.40,74.51 65.80,74.89 62.73,75.06 C59.65,75.24 56.91,73.50 54.00,73.50 C51.09,73.50 48.35,75.24 45.27,75.06 C42.20,74.89 37.60,74.51 35.54,72.46 C33.49,70.40 33.11,65.80 32.94,62.73 C32.76,59.65 34.50,56.91 34.50,54.00 C34.50,51.09 32.76,48.35 32.94,45.27 C33.11,42.20 33.49,37.60 35.54,35.54 C37.60,33.49 42.20,33.11 45.27,32.94 C48.35,32.76 51.09,34.50 54.00,34.50 C56.91,34.50 59.65,32.76 62.73,32.94 C65.80,33.11 70.40,33.49 72.46,35.54 C74.51,37.60 74.89,42.20 75.06,45.27 C75.24,48.35 73.50,51.09 73.50,54.00 Z" />
+
+    <!-- Left botanical sprout leaf -->
+    <path
+        android:fillColor="#FF00261A"
+        android:pathData="M52.8,64.5 C42.2,63.8 38.8,54.0 41.2,46.2 C49.5,46.5 54.0,54.5 52.8,64.5 Z" />
+
+    <!-- Right botanical sprout leaf -->
+    <path
+        android:fillColor="#FF00261A"
+        android:pathData="M55.2,64.5 C54.0,54.5 58.5,46.5 66.8,46.2 C69.2,54.0 65.8,63.8 55.2,64.5 Z" />
+
+    <!-- Rounded ledger horizon bar -->
+    <path
+        android:pathData="M45.8,69.5 L62.2,69.5"
+        android:strokeColor="#FF00261A"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.8" />
+
+    <!-- Sunlit terracotta coin orb -->
+    <path
+        android:fillColor="#FFDC5C2A"
+        android:pathData="M54.0,36.8 A4.6,4.6 0 1,1 53.99,36.8 Z" />
+</vector>

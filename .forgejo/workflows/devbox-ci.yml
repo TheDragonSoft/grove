@@ -1,0 +1,39 @@
+name: DevBox Fast CI
+
+# Fast single-pass local CI on devbox-runner (warm JDK/Gradle caches + 14-day artifact retention).
+# Because `.forgejo/workflows/` exists, Forgejo ignores `.github/workflows/`.
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**", "chore/**", "docs/**", "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  android-fast-check:
+    name: Hygiene, Unit Tests & Debug APK (devbox-host)
+    runs-on: devbox-host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Agent-Kit hygiene, version sinks & 4-tier docs gate
+        run: |
+          if command -v agent-kit >/dev/null 2>&1; then
+            agent-kit gate --ci
+          else
+            npx --yes @gordythekat/agent-kit gate --ci
+          fi
+
+      - name: Run Android unit & Robolectric UI tests + build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: grove-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
