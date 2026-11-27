@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.mizan.budget.R
+import com.mizan.budget.data.onboarding.CountryProfiles
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -407,3 +408,49 @@ fun formatEgp(amount: Double, includeSign: Boolean = false): String {
     }
     return "$prefix${formatEgpNumber(abs(safe))}"
 }
+
+data class CurrencyDisplay(
+    val code: String = "EGP",
+    val symbol: String = "EGP",
+    val isPrefix: Boolean = false
+)
+
+val LocalCurrency = staticCompositionLocalOf { CurrencyDisplay() }
+
+fun formatMoney(
+    amount: Double,
+    currencyCode: String = "EGP",
+    currencySymbol: String = currencyCode,
+    includeSign: Boolean = false
+): String {
+    val safe = if (amount.isFinite()) amount else 0.0
+    val code = currencyCode.trim().ifBlank { "EGP" }
+    val sym = currencySymbol.trim().ifBlank { code }
+    val isPrefix = CountryProfiles.isPrefixSymbol(code, sym)
+    val sign = when {
+        safe < -0.005 -> "-"
+        includeSign && safe > 0.005 -> "+"
+        else -> ""
+    }
+    val formatted = formatEgpNumber(abs(safe))
+    return if (isPrefix && !sym.all { it.isLetter() }) {
+        "$sign$sym$formatted"
+    } else {
+        "$sign$sym $formatted"
+    }
+}
+
+@Composable
+@ReadOnlyComposable
+fun formatCurrency(amount: Double, includeSign: Boolean = false): String {
+    val cur = LocalCurrency.current
+    return formatMoney(amount, cur.code, cur.symbol, includeSign)
+}
+
+@Composable
+@ReadOnlyComposable
+fun activeCurrencySymbol(): String = LocalCurrency.current.symbol
+
+@Composable
+@ReadOnlyComposable
+fun activeCurrencyCode(): String = LocalCurrency.current.code

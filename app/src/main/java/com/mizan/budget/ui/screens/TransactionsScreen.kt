@@ -21,7 +21,8 @@ import com.mizan.budget.data.local.TxType
 import com.mizan.budget.ui.MizanUiState
 import com.mizan.budget.ui.components.*
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.activeCurrencySymbol
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
 import java.time.Instant
@@ -200,7 +201,7 @@ fun TransactionsScreen(
                                 color = scheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Sum: ${formatEgp(filteredTotal)}",
+                                text = "Sum: ${formatCurrency(filteredTotal)}",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFeatureSettings = TabularFeatureSettings
                                 ),
@@ -330,7 +331,7 @@ fun TransactionsScreen(
                                                 softWrap = false
                                             )
                                             Text(
-                                                text = "EGP",
+                                                text = activeCurrencySymbol(),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = scheme.onSurfaceVariant
                                             )

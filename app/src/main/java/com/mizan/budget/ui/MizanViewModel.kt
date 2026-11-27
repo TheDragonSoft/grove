@@ -10,6 +10,10 @@ import com.mizan.budget.data.MizanRepository
 import com.mizan.budget.data.WeeklyCategoryStatus
 import com.mizan.budget.data.csv.CsvFileKind
 import com.mizan.budget.data.local.*
+import com.mizan.budget.data.onboarding.CountryProfiles
+import com.mizan.budget.data.onboarding.ImportedGrovePlan
+import com.mizan.budget.data.onboarding.PlanApplyMode
+import com.mizan.budget.ui.theme.formatMoney
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -37,6 +41,8 @@ data class DailyPoint(
 )
 
 data class MizanUiState(
+    val isLoaded: Boolean = false,
+    val onboardingCompleted: Boolean = true,
     val currentCycle: BudgetCycle = BudgetCycle.forDate(LocalDate.now(), 27),
     val cycleWeeks: List<CycleWeek> = BudgetCycle.forDate(LocalDate.now(), 27).weeks(),
     val activeCycleWeekNumber: Int = BudgetCycle.forDate(LocalDate.now(), 27).weekNumberFor(LocalDate.now()),
@@ -63,6 +69,9 @@ data class MizanUiState(
     val dailyPoints: List<DailyPoint> = emptyList(),
     val plannedPayments: List<PlannedPaymentEntity> = emptyList(),
     val groceryItems: List<GroceryItemEntity> = emptyList(),
+    val recipes: List<Recipe> = RecipeCatalog.recipes,
+    val mealPlanByWeek: Map<Int, List<MealDayPlan>> = (1..4).associateWith { DefaultSeedData.mealPlanForWeek(it) },
+    val weekNotesByWeek: Map<Int, KitchenWeekNoteEntity> = emptyMap(),
     val monthTotalExpense: Double = 0.0,
     val monthNonRentExpense: Double = 0.0,
     val monthTotalIncome: Double = 0.0,
@@ -90,15 +99,24 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
         repo.transactions,
         repo.plannedPayments
     ) { cfg, accs, cats, txs, planned ->
-        BaseBundle(cfg ?: BudgetConfigEntity(), accs, cats, txs, planned)
+        BaseBundle(cfg ?: BudgetConfigEntity(), cfg != null, accs, cats, txs, planned)
+    }
+
+    private val kitchenData = combine(
+        repo.groceryItems,
+        repo.observeRecipes(),
+        repo.observeMealPlanDays(),
+        repo.observeKitchenWeekNotes()
+    ) { groceries, recipes, mealDays, weekNotes ->
+        KitchenBundle(groceries, recipes, mealDays, weekNotes)
     }
 
     val uiState: StateFlow<MizanUiState> = combine(
         baseData,
-        repo.groceryItems,
+        kitchenData,
         _anchorDate
-    ) { base, groceries, anchor ->
-        computeState(base, groceries, anchor)
+    ) { base, kitchen, anchor ->
+        computeState(base, kitchen, anchor)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -107,17 +125,26 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
 
     private data class BaseBundle(
         val config: BudgetConfigEntity,
+        val hasConfig: Boolean,
         val accounts: List<AccountEntity>,
         val categories: List<CategoryEntity>,
         val transactions: List<TransactionEntity>,
         val planned: List<PlannedPaymentEntity>
     )
 
+    private data class KitchenBundle(
+        val groceries: List<GroceryItemEntity>,
+        val recipes: List<RecipeEntity>,
+        val mealDays: List<MealPlanDayEntity>,
+        val weekNotes: List<KitchenWeekNoteEntity>
+    )
+
     private fun computeState(
         base: BaseBundle,
-        groceries: List<GroceryItemEntity>,
+        kitchen: KitchenBundle,
         anchorDate: LocalDate
     ): MizanUiState {
+        val groceries = kitchen.groceries
         val cycle = BudgetCycle.forDate(anchorDate, base.config.monthStartDay)
         val today = LocalDate.now()
         val isCurrentActiveCycle = cycle.contains(today)
@@ -197,7 +224,7 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
         }
 
         val weeklyCategories = base.categories
-            .filter { it.pocketGroup == PocketGroup.POCKET_3 && it.monthlyBudget > 0.0 }
+            .filter { it.pocketGroup == PocketGroup.POCKET_3 && !it.isFlexiblePot && it.monthlyBudget > 0.0 }
             .sortedBy { it.sortOrder }
         val weeklyByWeek: Map<Int, List<WeeklyCategoryStatus>> = (1..4).associateWith { wk ->
             weeklyCategories.map { cat ->
@@ -284,7 +311,30 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
         val startD = base.config.monthStartDay.coerceIn(1, 28)
         val sortedPlanned = base.planned.sortedBy { ((it.dayOfMonth - startD + 31) % 31) }
 
+        val isBudgetingOnly = base.config.onboardingCompleted &&
+            groceries.isEmpty() &&
+            kitchen.recipes.isEmpty() &&
+            kitchen.mealDays.isEmpty()
+
+        val resolvedRecipes = when {
+            kitchen.recipes.isNotEmpty() -> kitchen.recipes.map { it.toDomainRecipe() }
+            isBudgetingOnly -> emptyList()
+            else -> RecipeCatalog.recipes
+        }
+
+        val resolvedMealPlanByWeek = when {
+            kitchen.mealDays.isNotEmpty() -> kitchen.mealDays
+                .groupBy { it.weekNumber }
+                .mapValues { (_, days) -> days.sortedBy { it.dayIndex }.map { it.toMealDayPlan() } }
+            isBudgetingOnly -> emptyMap()
+            else -> (1..4).associateWith { DefaultSeedData.mealPlanForWeek(it) }
+        }
+
+        val resolvedWeekNotesByWeek = kitchen.weekNotes.associateBy { it.weekNumber }
+
         return MizanUiState(
+            isLoaded = base.hasConfig,
+            onboardingCompleted = base.config.onboardingCompleted,
             currentCycle = cycle,
             cycleWeeks = cycleWeeks,
             activeCycleWeekNumber = activeWeekNumber,
@@ -310,6 +360,9 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
             dailyPoints = dailyPoints,
             plannedPayments = sortedPlanned,
             groceryItems = groceries,
+            recipes = resolvedRecipes,
+            mealPlanByWeek = resolvedMealPlanByWeek,
+            weekNotesByWeek = resolvedWeekNotesByWeek,
             monthTotalExpense = totalExp,
             monthNonRentExpense = nonRentExp,
             monthTotalIncome = totalInc,
@@ -350,7 +403,8 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
                 accountId = accountId,
                 amount = amount,
                 type = TxType.EXPENSE,
-                note = "Pay as you go · ${category.name}"
+                note = "Pay as you go · ${category.name}",
+                currency = uiState.value.config.currency
             )
         )
     }
@@ -368,7 +422,9 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
 
     fun updateSpaceTarget(space: AccountEntity, newTarget: Double) = viewModelScope.launch {
         repo.updateSpaceTarget(space, newTarget)
-        _snackbar.emit("${space.name} goal updated to ${newTarget.toInt()} EGP")
+        val cfg = uiState.value.config
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
+        _snackbar.emit("${space.name} goal updated to ${formatMoney(newTarget, cfg.currency, sym)}")
     }
 
     fun saveBudgetConfig(income: Double, rent: Double, savings: Double, monthStartDay: Int) = viewModelScope.launch {
@@ -407,9 +463,15 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
         _snackbar.emit("Plan updated (starts on Day $safeStart)")
     }
 
-    fun updateCategoryBudget(category: CategoryEntity, newBudget: Double) = viewModelScope.launch {
-        repo.updateCategory(category.copy(monthlyBudget = newBudget))
-        _snackbar.emit("${category.name} cap set to ${newBudget.toInt()} EGP")
+    fun updateCategoryBudget(
+        category: CategoryEntity,
+        newBudget: Double,
+        isFlexiblePot: Boolean = category.isFlexiblePot
+    ) = viewModelScope.launch {
+        repo.updateCategory(category.copy(monthlyBudget = newBudget, isFlexiblePot = isFlexiblePot))
+        val cfg = uiState.value.config
+        val sym = cfg.currencySymbol.ifBlank { cfg.currency }
+        _snackbar.emit("${category.name} cap set to ${formatMoney(newBudget, cfg.currency, sym)}")
     }
 
     fun addCategory(name: String, budget: Double, pocketGroup: String, colorHex: Long) = viewModelScope.launch {
@@ -499,10 +561,11 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
 
     fun addGroceryItem(name: String, store: String, weekNumber: Int, qty: String, price: Double) = viewModelScope.launch {
         if (name.isBlank() || price <= 0) return@launch
+        val defaultStore = CountryProfiles.byCode(uiState.value.config.countryCode).sampleStores.firstOrNull() ?: "Market"
         repo.addGroceryItem(
             GroceryItemEntity(
                 name = name.trim(),
-                store = store.trim().ifEmpty { "Carrefour" },
+                store = store.trim().ifEmpty { defaultStore },
                 weekNumber = weekNumber,
                 quantityLabel = qty.trim().ifEmpty { "1 pack" },
                 unitPrice = price,
@@ -579,6 +642,14 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
     suspend fun buildExportCsvBytes(): ByteArray = repo.exportAllTransactionsCsv()
 
     suspend fun buildExportPlanCsvBytes(): ByteArray = repo.exportBudgetPlanCsv()
+
+    suspend fun applyImportedPlan(plan: ImportedGrovePlan, mode: PlanApplyMode): Boolean {
+        val (ok, msg) = repo.applyImportedPlan(plan, mode)
+        _snackbar.emit(msg)
+        return ok
+    }
+
+    suspend fun buildExportPlanJsonBytes(): ByteArray = repo.exportCurrentPlanJson()
 
     fun notifyMessage(msg: String) = viewModelScope.launch {
         _snackbar.emit(msg)

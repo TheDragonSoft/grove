@@ -45,7 +45,8 @@ import com.mizan.budget.data.local.WeekGroceryStock
 import com.mizan.budget.ui.AccountWithBalance
 import com.mizan.budget.ui.theme.MizanAccentSwatches
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.activeCurrencyCode
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
 import java.util.Locale
@@ -184,9 +185,9 @@ fun SpaceTransferSheet(
                     )
                     Text(
                         text = if (space.account.targetAmount > 0) {
-                            "${formatEgp(space.balance)} of ${formatEgp(space.account.targetAmount)}"
+                            "${formatCurrency(space.balance)} of ${formatCurrency(space.account.targetAmount)}"
                         } else {
-                            "${formatEgp(space.balance)} saved"
+                            "${formatCurrency(space.balance)} saved"
                         },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFeatureSettings = TabularFeatureSettings
@@ -228,7 +229,7 @@ fun SpaceTransferSheet(
                         MizanTonalTextField(
                             value = goalText,
                             onValueChange = { s -> goalText = s.filter { it.isDigit() || it == '.' } },
-                            label = "Target Goal (EGP)",
+                            label = "Target Goal (${activeCurrencyCode()})",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -269,7 +270,7 @@ fun SpaceTransferSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (isDeposit) "DEPOSIT AMOUNT (EGP)" else "WITHDRAW AMOUNT (EGP)",
+                        text = if (isDeposit) "DEPOSIT AMOUNT (${activeCurrencyCode()})" else "WITHDRAW AMOUNT (${activeCurrencyCode()})",
                         style = MaterialTheme.typography.labelMedium,
                         color = wellInk.copy(alpha = 0.7f)
                     )
@@ -401,7 +402,7 @@ fun SpaceTransferSheet(
                             ) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    formatEgp(acc.balance),
+                                    formatCurrency(acc.balance),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -459,7 +460,8 @@ fun SpaceTransferSheet(
 @Composable
 fun AddSpaceSheet(
     onDismiss: () -> Unit,
-    onCreate: (name: String, target: Double, colorHex: Long, iconKey: String) -> Unit
+    onCreate: (name: String, target: Double, colorHex: Long, iconKey: String) -> Unit,
+    vaultsLabel: String = "Telda Spaces"
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
@@ -495,8 +497,9 @@ fun AddSpaceSheet(
                 .padding(bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val singularVault = vaultsLabel.trim().removeSuffix("s").ifBlank { "Space" }
             Text(
-                text = "New Telda Space",
+                text = "New $singularVault",
                 style = MaterialTheme.typography.headlineSmall,
                 color = scheme.onSurface
             )
@@ -542,7 +545,7 @@ fun AddSpaceSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (parsedTarget > 0) "EGP 0 / ${formatEgpNumber(parsedTarget)}" else "No goal target set",
+                            text = if (parsedTarget > 0) "${formatCurrency(0.0)} / ${formatCurrency(parsedTarget)}" else "No goal target set",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontFeatureSettings = TabularFeatureSettings
                             ),
@@ -562,7 +565,7 @@ fun AddSpaceSheet(
             MizanTonalTextField(
                 value = targetText,
                 onValueChange = { s -> targetText = s.filter { it.isDigit() || it == '.' } },
-                label = "Target Goal in EGP (optional)",
+                label = "Target Goal in ${activeCurrencyCode()} (optional)",
                 placeholder = "e.g. 5000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
             )
@@ -770,7 +773,7 @@ fun PaydaySplitSheet(
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    formatEgp(acc.balance),
+                                    formatCurrency(acc.balance),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings),
                                     color = if (selected) scheme.onPrimaryContainer.copy(0.75f) else scheme.onSurfaceVariant
                                 )
@@ -787,14 +790,14 @@ fun PaydaySplitSheet(
                 MizanTonalTextField(
                     value = rentText,
                     onValueChange = { s -> rentText = s.filter { it.isDigit() || it == '.' } },
-                    label = "Rent Space (EGP)",
+                    label = "Rent Space (${activeCurrencyCode()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
                 )
                 MizanTonalTextField(
                     value = savingsText,
                     onValueChange = { s -> savingsText = s.filter { it.isDigit() || it == '.' } },
-                    label = "Savings Space (EGP)",
+                    label = "Savings Space (${activeCurrencyCode()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
                 )
@@ -821,7 +824,7 @@ fun PaydaySplitSheet(
                             color = if (overdraftError != null) scheme.onErrorContainer else scheme.onSurfaceVariant
                         )
                         Text(
-                            formatEgp(totalSplit),
+                            formatCurrency(totalSplit),
                             style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = TabularFeatureSettings),
                             color = if (overdraftError != null) scheme.onErrorContainer else scheme.onSurface
                         )
@@ -834,7 +837,7 @@ fun PaydaySplitSheet(
                         )
                     } else if (sourceAcc != null) {
                         Text(
-                            "${sourceAcc.account.name} left after split: ${formatEgp(max(0.0, sourceAcc.balance - totalSplit))}",
+                            "${sourceAcc.account.name} left after split: ${formatCurrency(max(0.0, sourceAcc.balance - totalSplit))}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFeatureSettings),
                             color = scheme.onSurfaceVariant
                         )
@@ -843,7 +846,7 @@ fun PaydaySplitSheet(
             }
 
             ExpressivePrimaryButton(
-                text = "Transfer ${formatEgp(totalSplit)}",
+                text = "Transfer ${formatCurrency(totalSplit)}",
                 icon = Icons.Rounded.Bolt,
                 enabled = totalSplit > 0.0 && overdraftError == null && sourceAcc != null,
                 containerColor = scheme.tertiary,
@@ -961,13 +964,14 @@ fun RecipeDetailSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val chips = listOf(
-                                primaryAppliance,
-                                recipe.tempLabel,
-                                "${recipe.totalMinutes} min",
-                                "${recipe.proteinGrams}g protein",
-                                "~EGP ${recipe.estCostEgp}"
-                            )
+                            val chips = buildList {
+                                add(primaryAppliance)
+                                if (recipe.tempLabel.isNotBlank()) add(recipe.tempLabel)
+                                add("${recipe.totalMinutes} min")
+                                if (recipe.caloriesKcal > 0) add("${recipe.caloriesKcal} kcal")
+                                add("${recipe.proteinGrams}g protein")
+                                add("~${formatCurrency(recipe.estCost)}")
+                            }
                             chips.forEach { stat ->
                                 Surface(
                                     shape = CircleShape,
@@ -1034,7 +1038,7 @@ fun RecipeDetailSheet(
                                     }
                                 }
                                 Text(
-                                    "~${formatEgp(ing.estPriceEgp)}",
+                                    "~${formatCurrency(ing.estPriceEgp)}",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -1336,7 +1340,7 @@ fun EditAccountBalanceDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    "Current recorded balance: ${formatEgp(accountWithBalance.balance)}",
+                    "Current recorded balance: ${formatCurrency(accountWithBalance.balance)}",
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TabularFeatureSettings),
                     color = scheme.onSurfaceVariant
                 )
@@ -1346,7 +1350,7 @@ fun EditAccountBalanceDialog(
                         val cleaned = s.filter { it.isDigit() || it == '.' }
                         if (cleaned.count { it == '.' } <= 1) inputText = cleaned
                     },
-                    label = "Actual Balance (EGP)",
+                    label = "Actual Balance (${activeCurrencyCode()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 if (delta != null && kotlin.math.abs(delta) > 0.01) {
@@ -1357,7 +1361,7 @@ fun EditAccountBalanceDialog(
                         contentColor = if (isPositive) ext.onIncomeContainer else ext.onExpenseContainer
                     ) {
                         Text(
-                            text = "Adjustment: ${formatEgp(delta, includeSign = true)}",
+                            text = "Adjustment: ${formatCurrency(delta, includeSign = true)}",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFeatureSettings = TabularFeatureSettings
                             ),
@@ -1397,7 +1401,8 @@ fun GroceryCheckoutSheet(
     checkedItems: List<GroceryItemEntity>,
     mainAccounts: List<AccountWithBalance>,
     onDismiss: () -> Unit,
-    onConfirmCheckout: (finalAmount: Double, accountId: Long, note: String) -> Unit
+    onConfirmCheckout: (finalAmount: Double, accountId: Long, note: String) -> Unit,
+    weeklyCardName: String = "Telda"
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
@@ -1413,13 +1418,14 @@ fun GroceryCheckoutSheet(
     var noteText by remember(checkedItems) {
         mutableStateOf(checkedItems.joinToString(", ") { it.name }.take(180))
     }
-    var selectedAccountId by remember(mainAccounts, estimatedTotal) {
-        val telda = mainAccounts.firstOrNull { it.account.name.contains("Telda", ignoreCase = true) }
+    var selectedAccountId by remember(mainAccounts, estimatedTotal, weeklyCardName) {
+        val weeklyCard = mainAccounts.firstOrNull { it.account.name.contains(weeklyCardName, ignoreCase = true) }
+            ?: mainAccounts.firstOrNull { it.account.iconKey == "card" }
         val covering = mainAccounts.firstOrNull { it.balance >= estimatedTotal - 0.01 }
         val defaultId = when {
-            telda != null && telda.balance >= estimatedTotal - 0.01 -> telda.account.id
+            weeklyCard != null && weeklyCard.balance >= estimatedTotal - 0.01 -> weeklyCard.account.id
             covering != null -> covering.account.id
-            telda != null -> telda.account.id
+            weeklyCard != null -> weeklyCard.account.id
             else -> mainAccounts.firstOrNull()?.account?.id ?: 1L
         }
         mutableStateOf(defaultId)
@@ -1489,7 +1495,7 @@ fun GroceryCheckoutSheet(
                         color = scheme.onSurface
                     )
                     Text(
-                        "Week $week · ${checkedItems.size} items · Est. ${formatEgp(estimatedTotal)}",
+                        "Week $week · ${checkedItems.size} items · Est. ${formatCurrency(estimatedTotal)}",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFeatureSettings = TabularFeatureSettings
                         ),
@@ -1512,7 +1518,7 @@ fun GroceryCheckoutSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "ACTUAL RECEIPT TOTAL (EGP)",
+                        text = "ACTUAL RECEIPT TOTAL (${activeCurrencyCode()})",
                         style = MaterialTheme.typography.labelMedium,
                         color = wellInk.copy(alpha = 0.72f)
                     )
@@ -1617,7 +1623,7 @@ fun GroceryCheckoutSheet(
                             ) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    formatEgp(acc.balance),
+                                    formatCurrency(acc.balance),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -1637,11 +1643,11 @@ fun GroceryCheckoutSheet(
                 value = noteText,
                 onValueChange = { noteText = it },
                 label = "Items / Store Note",
-                placeholder = "e.g. Carrefour + Farargy"
+                placeholder = "e.g. Supermarket + Fresh Market"
             )
 
             ExpressivePrimaryButton(
-                text = "Log ${formatEgp(parsedAmount)} via ${selectedAccount?.account?.name ?: "Card"}",
+                text = "Log ${formatCurrency(parsedAmount)} via ${selectedAccount?.account?.name ?: "Card"}",
                 icon = Icons.Rounded.Check,
                 enabled = parsedAmount > 0.0 && overdraftError == null && selectedAccount != null,
                 containerColor = scheme.tertiary,
@@ -1659,7 +1665,7 @@ fun GroceryCheckoutSheet(
 }
 
 /**
- * Confirmation Sheet for moving weekly spending allowance (e.g. Bank -> Telda).
+ * Confirmation Sheet for moving weekly spending allowance (e.g. Bank -> Weekly Card).
  * Eliminates accidental 1-tap silent money transfers.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -1668,7 +1674,8 @@ fun WeeklyTeldaTopUpSheet(
     suggestedAmount: Double,
     mainAccounts: List<AccountWithBalance>,
     onDismiss: () -> Unit,
-    onConfirmTransfer: (fromId: Long, toId: Long, amount: Double) -> Unit
+    onConfirmTransfer: (fromId: Long, toId: Long, amount: Double) -> Unit,
+    weeklyCardName: String = "Telda"
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
@@ -1676,15 +1683,19 @@ fun WeeklyTeldaTopUpSheet(
 
     var fromId by remember(mainAccounts) {
         mutableStateOf(
-            mainAccounts.firstOrNull { it.account.name.equals("Bank", true) }?.account?.id
+            mainAccounts.firstOrNull { it.account.iconKey == "bank" || it.account.name.equals("Bank", true) }?.account?.id
                 ?: mainAccounts.firstOrNull()?.account?.id
                 ?: 1L
         )
     }
-    var toId by remember(mainAccounts, fromId) {
+    var toId by remember(mainAccounts, weeklyCardName, fromId) {
+        val preferred = mainAccounts.firstOrNull { it.account.name.equals(weeklyCardName, true) }
+            ?: mainAccounts.firstOrNull { it.account.iconKey == "card" }
+            ?: mainAccounts.getOrNull(1)
         mutableStateOf(
-            mainAccounts.firstOrNull { it.account.name.contains("Telda", true) && it.account.id != fromId }?.account?.id
+            preferred?.takeIf { it.account.id != fromId }?.account?.id
                 ?: mainAccounts.firstOrNull { it.account.id != fromId }?.account?.id
+                ?: mainAccounts.firstOrNull()?.account?.id
                 ?: 1L
         )
     }
@@ -1703,6 +1714,11 @@ fun WeeklyTeldaTopUpSheet(
         amountText.isBlank() -> null
         fromAcc != null -> BudgetRules.validateOutgoingAmount(fromAcc.account.name, fromAcc.balance, parsedAmount)
         else -> null
+    }
+    val cardTitle = if (weeklyCardName.contains("card", ignoreCase = true)) {
+        "Top Up $weeklyCardName"
+    } else {
+        "Top Up $weeklyCardName Card"
     }
 
     ModalBottomSheet(
@@ -1739,7 +1755,7 @@ fun WeeklyTeldaTopUpSheet(
                     )
                 }
                 Column {
-                    Text("Top Up Telda Card", style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
+                    Text(cardTitle, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
                     Text(
                         "Moves weekly spending money without changing your total balance",
                         style = MaterialTheme.typography.bodySmall,
@@ -1761,7 +1777,7 @@ fun WeeklyTeldaTopUpSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("TRANSFER AMOUNT (EGP)", style = MaterialTheme.typography.labelMedium, color = ink.copy(0.72f))
+                    Text("TRANSFER AMOUNT (${activeCurrencyCode()})", style = MaterialTheme.typography.labelMedium, color = ink.copy(0.72f))
                     BasicTextField(
                         value = amountText,
                         onValueChange = { raw ->
@@ -1782,7 +1798,7 @@ fun WeeklyTeldaTopUpSheet(
                         Text(error, style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer, textAlign = TextAlign.Center)
                     } else if (fromAcc != null && toAcc != null) {
                         Text(
-                            "${fromAcc.account.name} (${formatEgp(fromAcc.balance)}) → ${toAcc.account.name} (${formatEgp(toAcc.balance)})",
+                            "${fromAcc.account.name} (${formatCurrency(fromAcc.balance)}) → ${toAcc.account.name} (${formatCurrency(toAcc.balance)})",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFeatureSettings),
                             color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -1809,7 +1825,7 @@ fun WeeklyTeldaTopUpSheet(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
-                                Text(formatEgp(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
+                                Text(formatCurrency(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
                             }
                         }
                     }
@@ -1829,7 +1845,7 @@ fun WeeklyTeldaTopUpSheet(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
-                                Text(formatEgp(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
+                                Text(formatCurrency(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
                             }
                         }
                     }
@@ -1837,7 +1853,7 @@ fun WeeklyTeldaTopUpSheet(
             }
 
             ExpressivePrimaryButton(
-                text = "Move ${formatEgp(parsedAmount)} to ${toAcc?.account?.name ?: "Telda"}",
+                text = "Move ${formatCurrency(parsedAmount)} to ${toAcc?.account?.name ?: weeklyCardName}",
                 icon = Icons.Rounded.SwapHoriz,
                 enabled = parsedAmount > 0.0 && error == null && fromAcc != null && toAcc != null,
                 onClick = {
@@ -1951,7 +1967,7 @@ fun ConfirmBillPaymentSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("ACTUAL AMOUNT (EGP)", style = MaterialTheme.typography.labelMedium, color = ink.copy(0.72f))
+                    Text("ACTUAL AMOUNT (${activeCurrencyCode()})", style = MaterialTheme.typography.labelMedium, color = ink.copy(0.72f))
                     BasicTextField(
                         value = amountText,
                         onValueChange = { raw ->
@@ -1991,7 +2007,7 @@ fun ConfirmBillPaymentSheet(
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Text(acc.account.name, style = MaterialTheme.typography.titleSmall)
-                                Text(formatEgp(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
+                                Text(formatCurrency(acc.balance), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFeatureSettings))
                             }
                         }
                     }
@@ -2000,9 +2016,9 @@ fun ConfirmBillPaymentSheet(
 
             ExpressivePrimaryButton(
                 text = when (bill.type) {
-                    TxType.INCOME -> "Receive ${formatEgp(parsedAmount)}"
-                    TxType.TRANSFER -> "Transfer ${formatEgp(parsedAmount)}"
-                    else -> "Pay ${formatEgp(parsedAmount)}"
+                    TxType.INCOME -> "Receive ${formatCurrency(parsedAmount)}"
+                    TxType.TRANSFER -> "Transfer ${formatCurrency(parsedAmount)}"
+                    else -> "Pay ${formatCurrency(parsedAmount)}"
                 },
                 icon = Icons.Rounded.Check,
                 enabled = parsedAmount > 0.0 && error == null,
@@ -2023,10 +2039,13 @@ fun ConfirmBillPaymentSheet(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GroveGuideSheet(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    weeklyCardName: String = "Telda",
+    vaultsLabel: String = "Telda Spaces"
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scheme = MaterialTheme.colorScheme
+    val curCode = activeCurrencyCode()
     var step by remember { mutableIntStateOf(0) }
 
     data class TourStep(
@@ -2042,11 +2061,11 @@ fun GroveGuideSheet(
     val steps = listOf(
         TourStep(
             badge = "STEP 1 OF 4 · YOUR NUMBERS",
-            title = "Your salary has two clear jobs",
-            subtitle = "Grove always highlights what is truly safe to spend so moving Rent or Savings never looks like lost money.",
+            title = "Your income has two clear jobs",
+            subtitle = "Grove always highlights what is truly safe to spend so moving Rent or Savings into $vaultsLabel never looks like lost money.",
             bullets = listOf(
-                "EGP 8,000 → Rent & Savings Spaces" to "Protected on Day 26 inside Rent Space (6,000) & Savings Space (2,000).",
-                "EGP 9,000 → Safe to Spend This Month" to "Your Home hero number. Only real expenses lower it—moving between Bank, Telda, or Spaces never shrinks your total money!"
+                "Fixed Reserves → $vaultsLabel" to "Protected on payday inside Rent & Savings vaults so you never accidentally spend them.",
+                "Safe to Spend This Month" to "Your Home hero number. Only real expenses lower it—moving between wallets or $vaultsLabel never shrinks your total balance!"
             ),
             accentBg = scheme.primaryContainer,
             accentFg = scheme.onPrimaryContainer,
@@ -2054,12 +2073,12 @@ fun GroveGuideSheet(
         ),
         TourStep(
             badge = "STEP 2 OF 4 · WALLETS",
-            title = "How Bank, Telda & Cash work together",
-            subtitle = "Every pound sits in one wallet or Space. Your Total Money is simply all of them added together.",
+            title = "How your wallets work together",
+            subtitle = "Every $curCode sits in one wallet or vault. Your Total Money is simply all of them added together.",
             bullets = listOf(
-                "Bank (Bills & Salary)" to "Holds your salary and pays monthly bills like Internet and Electricity. Pets is a pay-as-you-go pot — log any amount, any week, from Budget.",
-                "Telda (Weekly Card)" to "Use 'Top Up Telda' once a week (~1,663 EGP) for groceries, dates, coffee & transport.",
-                "Cash (Kiosks & Produce)" to "Log a Transfer (Telda → Cash) when withdrawing cash for chicken, veggies, 11L water, or smokes."
+                "Bank (Bills & Income)" to "Holds your income and pays recurring monthly bills or flexible pots from Budget.",
+                "$weeklyCardName (Weekly Card)" to "Use 'Top Up $weeklyCardName' once a week for groceries, dining, coffee & daily spending.",
+                "Cash (Markets & Pocket)" to "Log a Transfer ($weeklyCardName → Cash) when withdrawing cash for fresh produce or local shops."
             ),
             accentBg = scheme.secondaryContainer,
             accentFg = scheme.onSecondaryContainer,
@@ -2071,7 +2090,7 @@ fun GroveGuideSheet(
             subtitle = "You can explore freely—nothing drains a wallet without a confirmation sheet first.",
             bullets = listOf(
                 "Green + Button (Bottom Right)" to "Logs any Expense, Income, or Transfer in seconds, with overdraft protection.",
-                "Tap Any Wallet on Home" to "Instantly sync Bank, Telda, or Cash to your real bank balance anytime.",
+                "Tap Any Wallet on Home" to "Instantly sync Bank, $weeklyCardName, or Cash to your real balance anytime.",
                 "Budget Tab" to "Track category caps and tap 'Pay' on monthly bills—with confirmation before logging."
             ),
             accentBg = scheme.primaryContainer,
@@ -2081,11 +2100,11 @@ fun GroveGuideSheet(
         TourStep(
             badge = "STEP 4 OF 4 · KITCHEN HUB",
             title = "Shop, adjust real prices & cook",
-            subtitle = "Your 4-week Egypt grocery plan and 12 Air-Fryer / Microwave / Rice-Cooker recipes live in the Kitchen tab.",
+            subtitle = "Your 4-week grocery list, recipes, and meal schedule live in the Kitchen tab—or generate a custom plan anytime via AI Setup Wizard.",
             bullets = listOf(
                 "Price changed at the store?" to "Tap any grocery item row to edit its price, OR adjust the final receipt total inside 'Confirm Grocery Run' when tapping Log Checked.",
-                "Pick Telda or Cash at checkout" to "Confirm Grocery Run lets you choose which wallet paid before logging.",
-                "Recipes & Week Plan" to "Open any recipe for steps, time, protein & cost, and push ingredients straight to Week 1–4."
+                "Pick $weeklyCardName or Cash at checkout" to "Confirm Grocery Run lets you choose which wallet paid before logging.",
+                "Recipes & Week Plan" to "Open any recipe for steps, time, calories, protein & cost, and push ingredients straight to Week 1–4."
             ),
             accentBg = scheme.tertiaryContainer,
             accentFg = scheme.onTertiaryContainer,

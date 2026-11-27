@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -31,7 +35,10 @@ import com.mizan.budget.ui.components.MizanGooglePhotosBottomBar
 import com.mizan.budget.ui.screens.BudgetsScreen
 import com.mizan.budget.ui.screens.GroceriesScreen
 import com.mizan.budget.ui.screens.HomeScreen
+import com.mizan.budget.ui.screens.OnboardingWizardScreen
 import com.mizan.budget.ui.screens.TransactionsScreen
+import com.mizan.budget.ui.theme.CurrencyDisplay
+import com.mizan.budget.ui.theme.LocalCurrency
 import com.mizan.budget.ui.theme.MizanTheme
 import org.junit.Rule
 import org.junit.Test
@@ -398,5 +405,195 @@ class GroveUiScreenshotAuditTest {
         composeRule.waitForIdle()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Internet Bill"))
         composeRule.onNodeWithText("Internet Bill").assertExists()
+    }
+
+    private fun ukMonzoState(): MizanUiState {
+        val cycle = BudgetCycle.forDate(LocalDate.of(2026, 11, 1), 1)
+        val weeks = cycle.weeks()
+        val zone = ZoneId.systemDefault()
+        val nowMs = LocalDate.of(2026, 11, 2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val mainBank = AccountEntity(id = 1, name = "Main Bank", iconKey = "bank", colorHex = 0xFF0B6B4F, initialBalance = 0.0, currency = "GBP", isSpace = false)
+        val monzo = AccountEntity(id = 2, name = "Monzo", iconKey = "card", colorHex = 0xFF3E52A1, initialBalance = 0.0, currency = "GBP", isSpace = false)
+        val rentPot = AccountEntity(id = 3, name = "Rent Pot", iconKey = "rent", colorHex = 0xFF3E52A1, initialBalance = 0.0, currency = "GBP", isSpace = true, targetAmount = 950.0)
+        val savPot = AccountEntity(id = 4, name = "Savings Pot", iconKey = "savings", colorHex = 0xFF7D3E8A, initialBalance = 0.0, currency = "GBP", isSpace = true, targetAmount = 300.0)
+
+        val mainAccounts = listOf(
+            AccountWithBalance(mainBank, 1100.0),
+            AccountWithBalance(monzo, 280.0)
+        )
+        val spaces = listOf(
+            AccountWithBalance(rentPot, 950.0),
+            AccountWithBalance(savPot, 300.0)
+        )
+        val cats = listOf(
+            CategoryEntity(id = 1, name = "Groceries", iconKey = "groceries", colorHex = 0xFF0B6B4F, monthlyBudget = 320.0, pocketGroup = PocketGroup.POCKET_3, sortOrder = 0),
+            CategoryEntity(id = 2, name = "Transport", iconKey = "transport", colorHex = 0xFF3E52A1, monthlyBudget = 160.0, pocketGroup = PocketGroup.POCKET_3, sortOrder = 1),
+            CategoryEntity(id = 3, name = "Bills & Fees", iconKey = "bills", colorHex = 0xFF7D3E8A, monthlyBudget = 670.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 2),
+            CategoryEntity(id = 4, name = "Pets", iconKey = "pets", colorHex = 0xFF006874, monthlyBudget = 200.0, pocketGroup = PocketGroup.POCKET_2, sortOrder = 3, isFlexiblePot = true)
+        )
+        val weeklyByWeek = (1..4).associateWith { wk ->
+            cats.filter { it.pocketGroup == PocketGroup.POCKET_3 }.map { cat ->
+                val spentMap = if (cat.id == 1L) mapOf(1 to 45.0) else emptyMap()
+                BudgetRules.computeWeeklyCategoryStatus(cat, wk, spentMap)
+            }
+        }
+        val txs = listOf(
+            TransactionEntity(id = 1, timestampMillis = nowMs - 3_600_000L, title = "Aldi Weekly Shop", categoryId = 1, accountId = 2, amount = 45.0, type = TxType.EXPENSE, currency = "GBP"),
+            TransactionEntity(id = 2, timestampMillis = nowMs - 7_200_000L, title = "Payday → Rent Pot", categoryId = null, accountId = 1, toAccountId = 3, amount = 950.0, type = TxType.TRANSFER, currency = "GBP"),
+            TransactionEntity(id = 3, timestampMillis = nowMs - 86_400_000L, title = "Monthly Salary", categoryId = null, accountId = 1, amount = 2600.0, type = TxType.INCOME, currency = "GBP")
+        )
+        val dailyPoints = (0 until 30).map { offset ->
+            val d = cycle.start.plusDays(offset.toLong())
+            DailyPoint(d.dayOfMonth, d, if (offset == 1) 45.0 else 0.0, if (offset == 1) 1 else 0)
+        }
+        return MizanUiState(
+            currentCycle = cycle,
+            cycleWeeks = weeks,
+            activeCycleWeekNumber = 1,
+            isCurrentActiveCycle = true,
+            config = BudgetConfigEntity(
+                monthlyIncome = 2600.0,
+                rentAmount = 950.0,
+                savingsGoal = 300.0,
+                currency = "GBP",
+                weeklyTransferDays = "1, 8, 16, 24",
+                monthStartDay = 1,
+                countryCode = "GB",
+                city = "Manchester",
+                currencySymbol = "£",
+                weeklyCardName = "Monzo",
+                vaultsLabel = "Monzo Pots",
+                onboardingCompleted = true
+            ),
+            accounts = mainAccounts + spaces,
+            mainAccounts = mainAccounts,
+            spaces = spaces,
+            totalSpacesBalance = 1250.0,
+            spendableCash = 1380.0,
+            unfundedSpacesReserve = 0.0,
+            freeAfterReserves = 1380.0,
+            paydaySplitDoneThisCycle = true,
+            categories = cats,
+            allTransactions = txs,
+            monthTransactions = txs,
+            categorySpending = cats.map { c ->
+                val spent = if (c.id == 1L) 45.0 else 0.0
+                CategorySpending(c, spent = spent, txCount = if (spent > 0.0) 1 else 0)
+            },
+            categoryWeekSpent = mapOf(1L to mapOf(1 to 45.0)),
+            weeklyCategoriesByWeek = weeklyByWeek,
+            currentWeekSpent = 45.0,
+            currentWeekEffectiveCap = 120.0,
+            currentWeekRemaining = 75.0,
+            dailyPoints = dailyPoints,
+            plannedPayments = emptyList(),
+            groceryItems = emptyList(),
+            monthTotalExpense = 45.0,
+            monthNonRentExpense = 45.0,
+            monthTotalIncome = 2600.0,
+            nonRentBudgetTotal = 1350.0,
+            pocket2Budget = 870.0,
+            pocket2Spent = 0.0,
+            pocket3Budget = 480.0,
+            pocket3Spent = 45.0,
+            dailySafeToSpend = 46.0,
+            totalNetWorth = 2630.0
+        )
+    }
+
+    @Test
+    fun captureOnboardingWizardStep1() {
+        renderAndSave("07_wizard_step1", dark = false) {
+            OnboardingWizardScreen(
+                isRerun = false,
+                onApplyPlan = { _, _ -> true }
+            )
+        }
+        composeRule.onNodeWithText("Step 1 of 5").assertExists()
+        composeRule.onAllNodesWithText("Egypt", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("United Kingdom", substring = true).onFirst().assertExists()
+    }
+
+    @Test
+    fun captureHomeInGbpMonzoCurrency() {
+        val st = ukMonzoState()
+        renderAndSave("08_home_uk_gbp", dark = false) {
+            CompositionLocalProvider(LocalCurrency provides CurrencyDisplay("GBP", "£", true)) {
+                HomeScreen(
+                    state = st,
+                    onOpenDrawer = {},
+                    onOpenGuide = {},
+                    onShiftMonth = {},
+                    onJumpToToday = {},
+                    onOpenCycleSettings = {},
+                    onAccountClick = {},
+                    onSpaceClick = {},
+                    onAddSpaceClick = {},
+                    onPaydaySplitClick = {},
+                    onOpenWeeklyTopUp = {},
+                    onOpenWeeklyBudget = {},
+                    onTransactionClick = {},
+                    onOpenInsights = {}
+                )
+                MizanGooglePhotosBottomBar(
+                    visible = true,
+                    currentTab = MizanTab.HOME,
+                    onSelectTab = {},
+                    onFabClick = {},
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+        composeRule.onAllNodesWithText("£", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("Monzo", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("EGP", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun captureKitchenWeekPlanMacrosAndCalories() {
+        val fullGroceries = DefaultSeedData.defaultGroceriesList().mapIndexed { idx, item -> item.copy(id = idx + 1L) }
+        val base = sampleState()
+        val st = base.copy(
+            config = base.config.copy(dailyCalorieTarget = 2000, dailyProteinTarget = 140),
+            groceryItems = fullGroceries
+        )
+        renderAndSave(
+            name = "09_kitchen_macros",
+            dark = false,
+            afterCompose = {
+                composeRule.onNodeWithText("Week Plan").performClick()
+                composeRule.waitForIdle()
+                composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("kcal", substring = true))
+            }
+        ) {
+            GroceriesScreen(
+                state = st,
+                selectedWeek = 1,
+                onSelectWeek = {},
+                showAddGroceryDialog = false,
+                onDismissAddGrocery = {},
+                onRequestAddGrocery = {},
+                onOpenDrawer = {},
+                onImportCsvClick = {},
+                onToggleItem = {},
+                onAddItem = { _, _, _, _, _ -> },
+                onUpdateItem = {},
+                onDeleteItem = {},
+                onUncheckWeek = {},
+                onRestoreItem = { _, _ -> },
+                onRestoreAllBought = {},
+                onLogCheckedToExpenses = { _, _, _, _, _, _ -> },
+                onAddRecipeIngredients = { _, _ -> }
+            )
+            MizanGooglePhotosBottomBar(
+                visible = true,
+                currentTab = MizanTab.KITCHEN,
+                onSelectTab = {},
+                onFabClick = {},
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+        composeRule.onAllNodesWithText("kcal", substring = true).onFirst().assertExists()
     }
 }

@@ -90,6 +90,7 @@ dependencies {
 
     // Unit Testing & Compose Native Screenshot / Flow Tests
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test:core-ktx:1.6.1")

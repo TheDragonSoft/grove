@@ -37,7 +37,8 @@ data class CategoryEntity(
     val colorHex: Long = 0xFF6366F1,
     val monthlyBudget: Double = 0.0,
     val pocketGroup: String = PocketGroup.OTHER,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val isFlexiblePot: Boolean = false
 )
 
 @Entity(tableName = "transactions")
@@ -110,5 +111,59 @@ data class BudgetConfigEntity(
     val savingsGoal: Double = 2000.0,
     val currency: String = "EGP",
     val weeklyTransferDays: String = "27, 4, 12, 20",
-    val monthStartDay: Int = 27
+    val monthStartDay: Int = 27,
+    val countryCode: String = "EG",
+    val city: String = "",
+    val currencySymbol: String = "EGP",
+    val weeklyCardName: String = "Telda",
+    val vaultsLabel: String = "Telda Spaces",
+    val onboardingCompleted: Boolean = true,
+    val dailyCalorieTarget: Int = 0,
+    val dailyProteinTarget: Int = 0,
+    val appliancesCsv: String = "Air Fryer,Microwave,Rice Cooker",
+    val dietNotes: String = ""
+)
+
+@Entity(tableName = "recipes")
+data class RecipeEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val category: String,
+    val appliancesCsv: String,
+    val prepMinutes: Int,
+    val cookMinutes: Int,
+    val tempLabel: String,
+    val caloriesKcal: Int = 0,
+    val proteinGrams: Int = 0,
+    val estCost: Double = 0.0,
+    val servings: Int = 1,
+    val ingredientsJson: String = "[]",
+    val stepsJson: String = "[]",
+    val proTip: String = "",
+    val sortOrder: Int = 0
+)
+
+@Entity(tableName = "meal_plan_days")
+data class MealPlanDayEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val weekNumber: Int,
+    val dayIndex: Int,
+    val dayName: String,
+    val breakfast: String,
+    val breakfastRecipeId: String,
+    val lunch: String,
+    val lunchRecipeId: String,
+    val dinner: String,
+    val dinnerRecipeId: String,
+    val appliances: String = "",
+    val tip: String = ""
+)
+
+@Entity(tableName = "kitchen_week_notes")
+data class KitchenWeekNoteEntity(
+    @PrimaryKey val weekNumber: Int,
+    val prepTitle: String,
+    val prepSubtitle: String = "",
+    val prepItemsJson: String = "[]",
+    val grocerySplitJson: String = "[]"
 )

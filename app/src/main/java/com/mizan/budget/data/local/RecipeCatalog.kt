@@ -1,5 +1,9 @@
 package com.mizan.budget.data.local
 
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
 /**
  * Canonical ingredient keys linking every GroceryItemEntity to every RecipeIngredient
  * so Grove can verify 100% grocery-to-meal parity per week (Weeks 1–4).
@@ -94,6 +98,42 @@ object KitchenPantry {
         return out
     }
 
+    private val dynamicStopWords = setOf(
+        "fresh", "pack", "packs", "can", "cans", "jar", "jars", "tbsp", "tsp",
+        "cup", "cups", "sliced", "diced", "chopped", "crumbled", "plain",
+        "natural", "rolled", "mixed", "frozen", "organic", "large", "small",
+        "medium", "whole", "pinch", "total", "optional", "pantry", "toasted",
+        "boiled", "the", "and", "or", "with", "of", "in", "for", "per", "each",
+        "approx", "pcs", "pieces", "piece", "loaves", "loaf", "carton", "tub",
+        "bottle", "bag", "bags", "grams", "gram", "liter", "liters", "litre",
+        "litres", "ounce", "ounces", "oz", "lb", "lbs", "kg", "ml"
+    )
+
+    /**
+     * Fallback normalized tokens (prefixed with "dyn:") for arbitrary AI-generated ingredients
+     * and groceries across any country/diet that fall outside the 17 canonical Egyptian keys.
+     */
+    fun dynamicTokens(name: String): Set<String> {
+        val rawTokens = name.lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotBlank() }
+        val out = linkedSetOf<String>()
+        for (raw in rawTokens) {
+            if (raw.all { it.isDigit() } || raw.matches(Regex("\\d+[a-z]+"))) continue
+            if (raw in dynamicStopWords || raw.length < 3) continue
+            val normalized = when {
+                raw.endsWith("ies") && raw.length > 4 -> raw.dropLast(3) + "y"
+                raw.endsWith("oes") && raw.length > 4 -> raw.dropLast(2)
+                raw.endsWith("s") && !raw.endsWith("ss") && raw.length > 3 -> raw.dropLast(1)
+                else -> raw
+            }
+            if (normalized !in dynamicStopWords && normalized.length >= 3) {
+                out += "dyn:$normalized"
+            }
+        }
+        return out
+    }
+
     /**
      * Multi-week staples that legitimately carry forward from the immediately preceding week:
      * - 30-egg carton bought in Wk 1 covers Wk 2 (and Wk 3 covers Wk 4)
@@ -124,24 +164,26 @@ object KitchenPantry {
         val pantry = mutableSetOf<String>()
 
         groceries.forEach { item ->
-            val keys = classifyItemName(item.name)
-            if (keys.isEmpty()) return@forEach
+            val canonical = classifyItemName(item.name)
+            val dyn = dynamicTokens(item.name)
+            val allKeys = canonical + dyn
+            if (allKeys.isEmpty()) return@forEach
 
             if (item.weekNumber == 0 || item.weekNumber == wk) {
                 if (item.isPurchasedIn(cycleKey, wk)) {
-                    bought += keys
+                    bought += allKeys
                 } else {
-                    onList += keys
+                    onList += allKeys
                 }
             } else if (item.weekNumber == wk - 1) {
-                val eligible = keys.filter { it in carryoverEligibleKeys }
+                val eligible = canonical.filter { it in carryoverEligibleKeys }
                 if (eligible.isNotEmpty()) {
                     carryover += eligible
                 }
             }
 
             // Monthly pantry staples (Oil / Spices) are cupboard staples across the cycle
-            val staples = keys.filter { it in pantryStapleKeys }
+            val staples = canonical.filter { it in pantryStapleKeys }
             if (staples.isNotEmpty()) pantry += staples
         }
 
@@ -155,38 +197,74 @@ object KitchenPantry {
     }
 
     fun ingredientStatus(ing: RecipeIngredient, stock: WeekGroceryStock): IngredientStatus {
-        val keys = ing.ingredientKeys
-        if (keys.isEmpty()) return if (ing.isPantryStaple) IngredientStatus.PANTRY else IngredientStatus.ON_WEEK_LIST
+        val canonical = ing.ingredientKeys.ifEmpty { classifyItemName(ing.name) }
+        if (canonical.isNotEmpty()) {
+            if (ing.isPantryStaple) {
+                return when {
+                    canonical.all { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
+                    canonical.all { it in stock.onListKeys } -> IngredientStatus.ON_WEEK_LIST
+                    else -> IngredientStatus.PANTRY
+                }
+            }
+            return when {
+                canonical.all { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
+                canonical.all { it in (stock.boughtKeys + stock.onListKeys) } -> IngredientStatus.ON_WEEK_LIST
+                canonical.all { it in stock.availableKeys } -> IngredientStatus.CARRYOVER
+                else -> IngredientStatus.MISSING
+            }
+        }
+
+        val dyn = dynamicTokens(ing.name)
+        if (dyn.isEmpty()) {
+            return if (ing.isPantryStaple) IngredientStatus.PANTRY else IngredientStatus.ON_WEEK_LIST
+        }
         if (ing.isPantryStaple) {
             return when {
-                keys.all { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
-                keys.all { it in stock.onListKeys } -> IngredientStatus.ON_WEEK_LIST
+                dyn.any { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
+                dyn.any { it in stock.onListKeys } -> IngredientStatus.ON_WEEK_LIST
                 else -> IngredientStatus.PANTRY
             }
         }
         return when {
-            keys.all { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
-            keys.all { it in (stock.boughtKeys + stock.onListKeys) } -> IngredientStatus.ON_WEEK_LIST
-            keys.all { it in stock.availableKeys } -> IngredientStatus.CARRYOVER
+            dyn.any { it in stock.boughtKeys } -> IngredientStatus.BOUGHT
+            dyn.any { it in (stock.boughtKeys + stock.onListKeys) } -> IngredientStatus.ON_WEEK_LIST
+            dyn.any { it in stock.availableKeys } -> IngredientStatus.CARRYOVER
             else -> IngredientStatus.MISSING
         }
     }
 
     fun missingIngredientsForRecipe(recipe: Recipe, stock: WeekGroceryStock): List<String> {
-        val missingKeys = linkedSetOf<String>()
+        val missing = linkedSetOf<String>()
         recipe.ingredients.forEach { ing ->
             if (!ing.isPantryStaple) {
-                ing.ingredientKeys.forEach { key ->
-                    if (key !in stock.availableKeys) missingKeys += key
+                val canonical = ing.ingredientKeys.ifEmpty { classifyItemName(ing.name) }
+                if (canonical.isNotEmpty()) {
+                    canonical.forEach { key ->
+                        if (key !in stock.availableKeys) missing += IngredientKey.displayName(key)
+                    }
+                } else {
+                    val dyn = dynamicTokens(ing.name)
+                    if (dyn.isNotEmpty() && dyn.none { it in stock.availableKeys }) {
+                        missing += ing.name
+                    }
                 }
             }
         }
-        return missingKeys.map { IngredientKey.displayName(it) }
+        return missing.toList()
     }
 
     fun allRequiredBought(recipe: Recipe, stock: WeekGroceryStock): Boolean {
-        val reqKeys = recipe.ingredients.filterNot { it.isPantryStaple }.flatMap { it.ingredientKeys }.toSet()
-        return reqKeys.isNotEmpty() && reqKeys.all { it in stock.boughtKeys || it in stock.carryoverKeys }
+        val requiredIngs = recipe.ingredients.filterNot { it.isPantryStaple }
+        if (requiredIngs.isEmpty()) return false
+        return requiredIngs.all { ing ->
+            val canonical = ing.ingredientKeys.ifEmpty { classifyItemName(ing.name) }
+            if (canonical.isNotEmpty()) {
+                canonical.all { it in stock.boughtKeys || it in stock.carryoverKeys }
+            } else {
+                val dyn = dynamicTokens(ing.name)
+                dyn.isEmpty() || dyn.any { it in stock.boughtKeys || it in stock.carryoverKeys }
+            }
+        }
     }
 }
 
@@ -207,17 +285,188 @@ data class Recipe(
     val prepMinutes: Int,
     val cookMinutes: Int,
     val tempLabel: String,
+    val caloriesKcal: Int = 0,
     val proteinGrams: Int,
     val estCostEgp: Int,
     val servings: Int,
     val ingredients: List<RecipeIngredient>,
     val steps: List<String>,
-    val proTip: String
+    val proTip: String,
+    val estCost: Double = estCostEgp.toDouble()
 ) {
     val totalMinutes: Int get() = prepMinutes + cookMinutes
     val requiredKeys: Set<String>
-        get() = ingredients.filterNot { it.isPantryStaple }.flatMap { it.ingredientKeys }.toSet()
+        get() = ingredients
+            .filterNot { it.isPantryStaple }
+            .flatMap { ing ->
+                ing.ingredientKeys.ifEmpty {
+                    KitchenPantry.classifyItemName(ing.name).ifEmpty { KitchenPantry.dynamicTokens(ing.name) }
+                }
+            }
+            .toSet()
 }
+
+fun Recipe.toEntity(sortOrder: Int = 0): RecipeEntity {
+    val ingArr = JSONArray()
+    ingredients.forEach { ing ->
+        val keysArr = JSONArray()
+        ing.ingredientKeys.forEach { keysArr.put(it) }
+        ingArr.put(
+            JSONObject().apply {
+                put("name", ing.name)
+                put("qty", ing.qty)
+                put("estPrice", ing.estPriceEgp)
+                put("store", ing.store)
+                put("ingredientKeys", keysArr)
+                put("isPantryStaple", ing.isPantryStaple)
+            }
+        )
+    }
+    val stepsArr = JSONArray()
+    steps.forEach { stepsArr.put(it) }
+    return RecipeEntity(
+        id = id,
+        title = title,
+        category = category,
+        appliancesCsv = appliances.joinToString(","),
+        prepMinutes = prepMinutes,
+        cookMinutes = cookMinutes,
+        tempLabel = tempLabel,
+        caloriesKcal = caloriesKcal,
+        proteinGrams = proteinGrams,
+        estCost = estCost,
+        servings = servings,
+        ingredientsJson = ingArr.toString(),
+        stepsJson = stepsArr.toString(),
+        proTip = proTip,
+        sortOrder = sortOrder
+    )
+}
+
+fun RecipeEntity.toDomainRecipe(): Recipe {
+    val parsedIngredients = runCatching {
+        val arr = JSONArray(ingredientsJson)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val keysArr = obj.optJSONArray("ingredientKeys")
+                val explicitKeys = buildSet {
+                    if (keysArr != null) {
+                        for (k in 0 until keysArr.length()) {
+                            val v = keysArr.optString(k).trim()
+                            if (v.isNotEmpty()) add(v)
+                        }
+                    }
+                }
+                val ingName = obj.optString("name")
+                val price = if (obj.has("estPrice")) obj.optDouble("estPrice", 0.0) else obj.optDouble("estPriceEgp", 0.0)
+                add(
+                    RecipeIngredient(
+                        name = ingName,
+                        qty = obj.optString("qty"),
+                        estPriceEgp = if (price.isNaN()) 0.0 else price,
+                        store = obj.optString("store"),
+                        ingredientKeys = explicitKeys.ifEmpty { KitchenPantry.classifyItemName(ingName) },
+                        isPantryStaple = obj.optBoolean("isPantryStaple", false)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    val parsedSteps = runCatching {
+        val arr = JSONArray(stepsJson)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val step = arr.optString(i)
+                if (step.isNotBlank()) add(step)
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    val parsedAppliances = appliancesCsv.split(',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    return Recipe(
+        id = id,
+        title = title,
+        category = category,
+        appliances = parsedAppliances,
+        prepMinutes = prepMinutes,
+        cookMinutes = cookMinutes,
+        tempLabel = tempLabel,
+        caloriesKcal = caloriesKcal,
+        proteinGrams = proteinGrams,
+        estCostEgp = estCost.roundToInt(),
+        servings = servings.coerceAtLeast(1),
+        ingredients = parsedIngredients,
+        steps = parsedSteps,
+        proTip = proTip,
+        estCost = estCost
+    )
+}
+
+fun MealPlanDayEntity.toMealDayPlan(): MealDayPlan = MealDayPlan(
+    day = dayName,
+    breakfast = breakfast,
+    breakfastRecipeId = breakfastRecipeId,
+    lunch = lunch,
+    lunchRecipeId = lunchRecipeId,
+    dinner = dinner,
+    dinnerRecipeId = dinnerRecipeId,
+    appliances = appliances,
+    tip = tip
+)
+
+fun MealDayPlan.toEntity(weekNumber: Int, dayIndex: Int): MealPlanDayEntity = MealPlanDayEntity(
+    weekNumber = weekNumber,
+    dayIndex = dayIndex,
+    dayName = day,
+    breakfast = breakfast,
+    breakfastRecipeId = breakfastRecipeId,
+    lunch = lunch,
+    lunchRecipeId = lunchRecipeId,
+    dinner = dinner,
+    dinnerRecipeId = dinnerRecipeId,
+    appliances = appliances,
+    tip = tip
+)
+
+fun encodePrepItems(items: List<String>): String =
+    JSONArray().apply { items.forEach { put(it) } }.toString()
+
+fun KitchenWeekNoteEntity.decodePrepItems(): List<String> = runCatching {
+    val arr = JSONArray(prepItemsJson)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i)
+            if (s.isNotBlank()) add(s)
+        }
+    }
+}.getOrDefault(emptyList())
+
+fun encodeGrocerySplit(items: List<Pair<String, String>>): String =
+    JSONArray().apply {
+        items.forEach { (slot, summary) ->
+            put(JSONObject().apply {
+                put("slot", slot)
+                put("summary", summary)
+            })
+        }
+    }.toString()
+
+fun KitchenWeekNoteEntity.decodeGrocerySplit(): List<Pair<String, String>> = runCatching {
+    val arr = JSONArray(grocerySplitJson)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val slot = obj.optString("slot")
+            val summary = obj.optString("summary")
+            if (slot.isNotBlank() || summary.isNotBlank()) add(slot to summary)
+        }
+    }
+}.getOrDefault(emptyList())
 
 object RecipeCatalog {
 
@@ -253,6 +502,7 @@ object RecipeCatalog {
             prepMinutes = 4,
             cookMinutes = 22,
             tempLabel = "190°C",
+            caloriesKcal = 460,
             proteinGrams = 41,
             estCostEgp = 37,
             servings = 1,
@@ -279,6 +529,7 @@ object RecipeCatalog {
             prepMinutes = 5,
             cookMinutes = 22,
             tempLabel = "190°C",
+            caloriesKcal = 490,
             proteinGrams = 42,
             estCostEgp = 42,
             servings = 1,
@@ -306,6 +557,7 @@ object RecipeCatalog {
             prepMinutes = 4,
             cookMinutes = 23,
             tempLabel = "190°C",
+            caloriesKcal = 440,
             proteinGrams = 38,
             estCostEgp = 38,
             servings = 1,
@@ -331,6 +583,7 @@ object RecipeCatalog {
             prepMinutes = 4,
             cookMinutes = 12,
             tempLabel = "190°C",
+            caloriesKcal = 370,
             proteinGrams = 45,
             estCostEgp = 55,
             servings = 1,
@@ -356,6 +609,7 @@ object RecipeCatalog {
             prepMinutes = 5,
             cookMinutes = 18,
             tempLabel = "200°C",
+            caloriesKcal = 340,
             proteinGrams = 5,
             estCostEgp = 12,
             servings = 1,
@@ -381,6 +635,7 @@ object RecipeCatalog {
             prepMinutes = 3,
             cookMinutes = 18,
             tempLabel = "Cook Mode",
+            caloriesKcal = 420,
             proteinGrams = 7,
             estCostEgp = 18,
             servings = 2,
@@ -406,6 +661,7 @@ object RecipeCatalog {
             prepMinutes = 3,
             cookMinutes = 18,
             tempLabel = "Cook + 130°C",
+            caloriesKcal = 580,
             proteinGrams = 26,
             estCostEgp = 29,
             servings = 1,
@@ -433,6 +689,7 @@ object RecipeCatalog {
             prepMinutes = 2,
             cookMinutes = 15,
             tempLabel = "Cook Mode",
+            caloriesKcal = 610,
             proteinGrams = 36,
             estCostEgp = 40,
             servings = 1,
@@ -459,6 +716,7 @@ object RecipeCatalog {
             prepMinutes = 3,
             cookMinutes = 15,
             tempLabel = "Cook + 130°C",
+            caloriesKcal = 590,
             proteinGrams = 28,
             estCostEgp = 27,
             servings = 1,
@@ -485,6 +743,7 @@ object RecipeCatalog {
             prepMinutes = 5,
             cookMinutes = 14,
             tempLabel = "190°C",
+            caloriesKcal = 560,
             proteinGrams = 46,
             estCostEgp = 58,
             servings = 2,
@@ -511,6 +770,7 @@ object RecipeCatalog {
             prepMinutes = 5,
             cookMinutes = 14,
             tempLabel = "190°C",
+            caloriesKcal = 590,
             proteinGrams = 44,
             estCostEgp = 60,
             servings = 2,
@@ -537,6 +797,7 @@ object RecipeCatalog {
             prepMinutes = 4,
             cookMinutes = 14,
             tempLabel = "130°C",
+            caloriesKcal = 490,
             proteinGrams = 46,
             estCostEgp = 45,
             servings = 1,
@@ -562,6 +823,7 @@ object RecipeCatalog {
             prepMinutes = 1,
             cookMinutes = 2,
             tempLabel = "High (90s)",
+            caloriesKcal = 410,
             proteinGrams = 22,
             estCostEgp = 22,
             servings = 1,
@@ -588,6 +850,7 @@ object RecipeCatalog {
             prepMinutes = 1,
             cookMinutes = 14,
             tempLabel = "130°C",
+            caloriesKcal = 390,
             proteinGrams = 21,
             estCostEgp = 19,
             servings = 1,
@@ -612,6 +875,7 @@ object RecipeCatalog {
             prepMinutes = 1,
             cookMinutes = 2,
             tempLabel = "High (2m)",
+            caloriesKcal = 320,
             proteinGrams = 14,
             estCostEgp = 20,
             servings = 1,
@@ -637,6 +901,7 @@ object RecipeCatalog {
             prepMinutes = 2,
             cookMinutes = 2,
             tempLabel = "High (90s)",
+            caloriesKcal = 360,
             proteinGrams = 16,
             estCostEgp = 18,
             servings = 1,
@@ -662,6 +927,7 @@ object RecipeCatalog {
             prepMinutes = 2,
             cookMinutes = 5,
             tempLabel = "185°C",
+            caloriesKcal = 430,
             proteinGrams = 18,
             estCostEgp = 18,
             servings = 1,
@@ -688,6 +954,7 @@ object RecipeCatalog {
             prepMinutes = 3,
             cookMinutes = 2,
             tempLabel = "180°C (toast)",
+            caloriesKcal = 290,
             proteinGrams = 15,
             estCostEgp = 16,
             servings = 1,
@@ -712,6 +979,7 @@ object RecipeCatalog {
             prepMinutes = 2,
             cookMinutes = 3,
             tempLabel = "High (90s)",
+            caloriesKcal = 480,
             proteinGrams = 20,
             estCostEgp = 20,
             servings = 1,
@@ -737,6 +1005,7 @@ object RecipeCatalog {
             prepMinutes = 3,
             cookMinutes = 2,
             tempLabel = "180°C (toast)",
+            caloriesKcal = 410,
             proteinGrams = 17,
             estCostEgp = 19,
             servings = 1,

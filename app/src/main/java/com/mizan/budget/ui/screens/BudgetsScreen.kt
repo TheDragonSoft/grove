@@ -32,10 +32,13 @@ import com.mizan.budget.ui.MizanUiState
 import com.mizan.budget.ui.components.*
 import com.mizan.budget.ui.theme.MizanAccentSwatches
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.activeCurrencyCode
+import com.mizan.budget.ui.theme.activeCurrencySymbol
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
 import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -56,6 +59,7 @@ fun BudgetsScreen(
     onAddPlanned: (title: String, amount: Double, categoryId: Long?, accountId: Long, day: Int, type: String) -> Unit,
     onDeletePlanned: (PlannedPaymentEntity) -> Unit,
     onLogFlexibleSpend: suspend (category: CategoryEntity, amount: Double, accountId: Long, note: String) -> Boolean = { _, _, _, _ -> false },
+    onToggleCategoryFlexible: (CategoryEntity, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -231,13 +235,13 @@ fun BudgetsScreen(
                                     verticalAlignment = Alignment.Bottom
                                 ) {
                                     Text(
-                                        text = "${formatEgp(wkRemaining)} left",
+                                        text = "${formatCurrency(wkRemaining)} left",
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFeatureSettings = TabularFeatureSettings
                                         )
                                     )
                                     Text(
-                                        text = "${formatEgpNumber(wkTotalSpent)} / ${formatEgpNumber(wkTotalCap)} EGP",
+                                        text = "${formatEgpNumber(wkTotalSpent)} / ${formatEgpNumber(wkTotalCap)} ${activeCurrencyCode()}",
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontFeatureSettings = TabularFeatureSettings
                                         ),
@@ -580,7 +584,7 @@ fun BudgetsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = formatEgp(pocket1Goal),
+                                    text = formatCurrency(pocket1Goal),
                                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TabularFeatureSettings),
                                     maxLines = 1,
                                     softWrap = false
@@ -634,7 +638,7 @@ fun BudgetsScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = formatEgp(pocket1Goal),
+                                        text = formatCurrency(pocket1Goal),
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFeatureSettings = TabularFeatureSettings
                                         )
@@ -698,7 +702,7 @@ fun BudgetsScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = formatEgp(state.pocket2Budget),
+                                    text = formatCurrency(state.pocket2Budget),
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontFeatureSettings = TabularFeatureSettings
                                     ),
@@ -734,7 +738,7 @@ fun BudgetsScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "3 · WEEKLY TELDA",
+                                    text = "3 · WEEKLY ${state.config.weeklyCardName.ifBlank { "CARD" }.uppercase(Locale.US)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
                                     maxLines = 1
@@ -866,7 +870,7 @@ fun BudgetsScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${formatEgp(bill.amount)} · ${bill.type.lowercase().replaceFirstChar { it.uppercase() }}",
+                                            text = "${formatCurrency(bill.amount)} · ${bill.type.lowercase().replaceFirstChar { it.uppercase() }}",
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontFeatureSettings = TabularFeatureSettings
                                             ),
@@ -982,8 +986,14 @@ fun BudgetsScreen(
         EditCategoryBudgetDialog(
             category = cat,
             onDismiss = { editingCategory = null },
-            onSave = { newCap ->
-                onUpdateCategoryBudget(cat, newCap)
+            onSave = { newCap, newFlex ->
+                val capChanged = newCap != cat.monthlyBudget
+                val flexChanged = newFlex != cat.isFlexiblePot
+                when {
+                    capChanged -> onUpdateCategoryBudget(cat.copy(isFlexiblePot = newFlex), newCap)
+                    flexChanged -> onToggleCategoryFlexible(cat, newFlex)
+                    else -> onUpdateCategoryBudget(cat, newCap)
+                }
                 editingCategory = null
             }
         )
@@ -1037,7 +1047,7 @@ fun BudgetsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "${formatEgp(bill.amount)} · Day ${bill.dayOfMonth} · ${bill.type.lowercase().replaceFirstChar { it.uppercase() }}",
+                        "${formatCurrency(bill.amount)} · Day ${bill.dayOfMonth} · ${bill.type.lowercase().replaceFirstChar { it.uppercase() }}",
                         style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = TabularFeatureSettings)
                     )
                     Text(
@@ -1081,6 +1091,7 @@ fun BudgetsScreen(
             initialAmount = preset,
             remaining = (cat.monthlyBudget - (cs?.spent ?: 0.0)),
             accounts = state.mainAccounts,
+            weeklyCardName = state.config.weeklyCardName,
             onDismiss = { loggingFlexible = null },
             onConfirm = { amount, accountId, note ->
                 scope.launch {
@@ -1195,7 +1206,7 @@ private fun FlexiblePotCard(
                 verticalAlignment = Alignment.Bottom
             ) {
                 Text(
-                    text = if (isOver) "Over by ${formatEgp(-remaining)}" else "${formatEgp(remaining)} left",
+                    text = if (isOver) "Over by ${formatCurrency(-remaining)}" else "${formatCurrency(remaining)} left",
                     style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TabularFeatureSettings),
                     color = if (isOver) ext.expense else scheme.onTertiaryContainer
                 )
@@ -1291,6 +1302,7 @@ private fun LogFlexibleSpendDialog(
     initialAmount: Double?,
     remaining: Double,
     accounts: List<AccountWithBalance>,
+    weeklyCardName: String = "Telda",
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, accountId: Long, note: String) -> Unit
 ) {
@@ -1298,9 +1310,9 @@ private fun LogFlexibleSpendDialog(
     val ext = MaterialTheme.mizanColors
     var amountText by remember(category.id, initialAmount) { mutableStateOf(initialAmount?.toLong()?.toString() ?: "") }
     var note by remember { mutableStateOf("") }
-    var accountId by remember(accounts) {
+    var accountId by remember(accounts, weeklyCardName) {
         mutableStateOf(
-            accounts.firstOrNull { it.account.name.equals("Telda", true) }?.account?.id
+            accounts.firstOrNull { it.account.name.equals(weeklyCardName, true) }?.account?.id
                 ?: accounts.firstOrNull()?.account?.id ?: 1L
         )
     }
@@ -1323,7 +1335,7 @@ private fun LogFlexibleSpendDialog(
                         val cleaned = s.filter { it.isDigit() || it == '.' }
                         if (cleaned.count { it == '.' } <= 1) amountText = cleaned
                     },
-                    label = "Amount (EGP)",
+                    label = "Amount (${activeCurrencySymbol()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1358,9 +1370,9 @@ private fun LogFlexibleSpendDialog(
                 }
                 Text(
                     text = if (after < -0.01) {
-                        "This puts ${category.name} over this month's pot by ${formatEgp(-after)}."
+                        "This puts ${category.name} over this month's pot by ${formatCurrency(-after)}."
                     } else {
-                        "After this: ${formatEgp(after)} left in ${category.name} this month."
+                        "After this: ${formatCurrency(after)} left in ${category.name} this month."
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFeatureSettings),
                     color = if (after < -0.01) ext.expense else scheme.primary
@@ -1373,7 +1385,7 @@ private fun LogFlexibleSpendDialog(
                 enabled = amount > 0.0,
                 shape = CircleShape
             ) {
-                Text(if (amount > 0.0) "Log ${formatEgpNumber(amount)} EGP" else "Log")
+                Text(if (amount > 0.0) "Log ${formatCurrency(amount)}" else "Log")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -1384,10 +1396,11 @@ private fun LogFlexibleSpendDialog(
 private fun EditCategoryBudgetDialog(
     category: CategoryEntity,
     onDismiss: () -> Unit,
-    onSave: (Double) -> Unit
+    onSave: (Double, Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     var budgetText by remember(category) { mutableStateOf(category.monthlyBudget.toLong().toString()) }
+    var isFlexiblePot by remember(category) { mutableStateOf(DefaultSeedData.isFlexiblePot(category)) }
     val currentVal = budgetText.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
 
     AlertDialog(
@@ -1396,19 +1409,22 @@ private fun EditCategoryBudgetDialog(
         containerColor = scheme.surfaceContainerLow,
         title = { Text(category.name, style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 MizanTonalTextField(
                     value = budgetText,
                     onValueChange = { s ->
                         val cleaned = s.filter { it.isDigit() || it == '.' }
                         if (cleaned.count { it == '.' } <= 1) budgetText = cleaned
                     },
-                    label = "Monthly Cap (EGP)",
+                    label = "Monthly Cap (${activeCurrencySymbol()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
-                if (category.pocketGroup == PocketGroup.POCKET_3) {
+                if (category.pocketGroup == PocketGroup.POCKET_3 && !isFlexiblePot) {
                     Text(
-                        text = "Weekly split: ≈ ${formatEgp(currentVal / 4.0)} / week",
+                        text = "Weekly split: ≈ ${formatCurrency(currentVal / 4.0)} / week",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFeatureSettings),
                         color = scheme.primary
                     )
@@ -1440,10 +1456,41 @@ private fun EditCategoryBudgetDialog(
                         }
                     }
                 }
+                if (category.pocketGroup != PocketGroup.POCKET_1) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = scheme.surfaceContainerLowest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Pay-as-you-go flexible pot",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Spend any amount, any week — no weekly cap",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = isFlexiblePot,
+                                onCheckedChange = { isFlexiblePot = it }
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(currentVal) }, shape = CircleShape) {
+            Button(onClick = { onSave(currentVal, isFlexiblePot) }, shape = CircleShape) {
                 Text("Save Cap")
             }
         },
@@ -1482,13 +1529,13 @@ private fun AddCategoryDialog(
                 MizanTonalTextField(
                     value = budgetText,
                     onValueChange = { s -> budgetText = s.filter { it.isDigit() || it == '.' } },
-                    label = "Monthly Cap (EGP)",
+                    label = "Monthly Cap (${activeCurrencySymbol()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 val parsedNewCap = budgetText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                 if (pocket == PocketGroup.POCKET_3) {
                     Text(
-                        text = "Weekly split: ≈ ${formatEgp(parsedNewCap / 4.0)} / week",
+                        text = "Weekly split: ≈ ${formatCurrency(parsedNewCap / 4.0)} / week",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFeatureSettings),
                         color = scheme.primary
                     )
@@ -1563,7 +1610,7 @@ private fun AddPlannedBillDialog(
                     MizanTonalTextField(
                         value = amountText,
                         onValueChange = { s -> amountText = s.filter { it.isDigit() || it == '.' } },
-                        label = "Amount (EGP)",
+                        label = "Amount (${activeCurrencySymbol()})",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1.4f)
                     )
@@ -1639,7 +1686,7 @@ fun EditConfigDialog(
                 MizanTonalTextField(
                     value = incomeText,
                     onValueChange = { s -> incomeText = s.filter { it.isDigit() || it == '.' } },
-                    label = "Monthly Income (EGP)",
+                    label = "Monthly Income (${activeCurrencySymbol()})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

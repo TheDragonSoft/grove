@@ -10,9 +10,12 @@ import com.mizan.budget.data.local.GroceryItemEntity
 import com.mizan.budget.data.local.IngredientKey
 import com.mizan.budget.data.local.KitchenPantry
 import com.mizan.budget.data.local.PocketGroup
+import com.mizan.budget.data.local.Recipe
 import com.mizan.budget.data.local.RecipeCatalog
+import com.mizan.budget.data.local.RecipeIngredient
 import com.mizan.budget.data.local.TransactionEntity
 import com.mizan.budget.data.local.TxType
+import com.mizan.budget.ui.theme.formatMoney
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -352,5 +355,72 @@ class BudgetRulesTest {
         assertFalse(DefaultSeedData.isFlexiblePot(bills))
         assertFalse(DefaultSeedData.isFlexiblePot(groceries))
         assertEquals("Pet Food & Litter", DefaultSeedData.LEGACY_PET_BILL_TITLE)
+    }
+
+    @Test
+    fun formatMoneyHandlesPrefixAndCodeCurrenciesCleanly() {
+        assertEquals("$1,250.50", formatMoney(1250.5, "USD", "$"))
+        assertEquals("-£45", formatMoney(-45.0, "GBP", "£"))
+        assertEquals("EGP 8,517.50", formatMoney(8517.5, "EGP", "EGP"))
+        assertEquals("+SAR 500", formatMoney(500.0, "SAR", "SAR", includeSign = true))
+    }
+
+    @Test
+    fun kitchenPantryDynamicFallbackMatchesArbitraryAiIngredients() {
+        val cycleKey = "2026-11-27_2026-12-26"
+        val recipe = Recipe(
+            id = "salmon_avocado_bowl",
+            title = "Air-Fryer Salmon & Avocado Bowl",
+            category = "Main",
+            appliances = listOf("Air Fryer"),
+            prepMinutes = 5,
+            cookMinutes = 12,
+            tempLabel = "190°C",
+            caloriesKcal = 560,
+            proteinGrams = 42,
+            estCostEgp = 8,
+            servings = 1,
+            ingredients = listOf(
+                RecipeIngredient(
+                    name = "Salmon Fillet",
+                    qty = "200g",
+                    estPriceEgp = 5.0,
+                    store = "Aldi"
+                ),
+                RecipeIngredient(
+                    name = "Avocado",
+                    qty = "1 ripe",
+                    estPriceEgp = 1.5,
+                    store = "Aldi"
+                )
+            ),
+            steps = listOf("Air-fry salmon and serve with sliced avocado."),
+            proTip = "Season salmon right before cooking."
+        )
+
+        val groceriesWithAvocado = listOf(
+            GroceryItemEntity(
+                id = 1L,
+                name = "Fresh Salmon",
+                store = "Aldi",
+                weekNumber = 1,
+                quantityLabel = "400g",
+                unitPrice = 8.0
+            ),
+            GroceryItemEntity(
+                id = 2L,
+                name = "Ripe Avocados",
+                store = "Aldi",
+                weekNumber = 1,
+                quantityLabel = "2 pack",
+                unitPrice = 2.5
+            )
+        )
+        val stockFull = KitchenPantry.stockForWeek(groceriesWithAvocado, week = 1, cycleKey = cycleKey)
+        assertTrue(KitchenPantry.missingIngredientsForRecipe(recipe, stockFull).isEmpty())
+
+        val groceriesWithoutAvocado = groceriesWithAvocado.filterNot { it.name.contains("Avocado", ignoreCase = true) }
+        val stockMissingAvocado = KitchenPantry.stockForWeek(groceriesWithoutAvocado, week = 1, cycleKey = cycleKey)
+        assertEquals(listOf("Avocado"), KitchenPantry.missingIngredientsForRecipe(recipe, stockMissingAvocado))
     }
 }

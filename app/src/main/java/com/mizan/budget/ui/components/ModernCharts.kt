@@ -39,7 +39,8 @@ import androidx.compose.ui.unit.dp
 import com.mizan.budget.ui.CategorySpending
 import com.mizan.budget.ui.DailyPoint
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.formatEgp
+import com.mizan.budget.ui.theme.activeCurrencyCode
+import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
 import java.time.format.DateTimeFormatter
@@ -243,10 +244,11 @@ fun ExpressiveCategoryDonutCard(
                                 maxLines = 1,
                                 softWrap = false
                             )
+                            val curCode = activeCurrencyCode()
                             val sub = if (sel != null && safeTotal > 0.0) {
-                                "${((sel.spent / safeTotal) * 100).toInt()}% · EGP"
+                                "${((sel.spent / safeTotal) * 100).toInt()}% · $curCode"
                             } else {
-                                "EGP · ${activeItems.size} ${if (activeItems.size == 1) "category" else "categories"}"
+                                "$curCode · ${activeItems.size} ${if (activeItems.size == 1) "category" else "categories"}"
                             }
                             Text(
                                 text = sub,
@@ -388,7 +390,7 @@ fun ExpressiveDailySpendingCard(
                     ) { pt ->
                         if (pt != null) {
                             Text(
-                                text = "${pt.date.format(dateFmt)} · ${formatEgp(pt.amount)}",
+                                text = "${pt.date.format(dateFmt)} · ${formatCurrency(pt.amount)}",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFeatureSettings = TabularFeatureSettings
                                 ),
@@ -399,7 +401,7 @@ fun ExpressiveDailySpendingCard(
                             )
                         } else {
                             Text(
-                                text = "Avg ${formatEgp(avgDaily)}/d",
+                                text = "Avg ${formatCurrency(avgDaily)}/d",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFeatureSettings = TabularFeatureSettings
                                 ),
