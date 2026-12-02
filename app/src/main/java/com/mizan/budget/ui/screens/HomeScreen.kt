@@ -143,6 +143,16 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Text(
+                                text = "Safe to Spend",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = scheme.onPrimaryContainer.copy(alpha = 0.84f),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+
                             Surface(
                                 onClick = onOpenCycleSettings,
                                 shape = CircleShape,
@@ -150,21 +160,21 @@ fun HomeScreen(
                                 contentColor = scheme.onSurface
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(8.dp)
+                                            .size(7.dp)
                                             .clip(CircleShape)
                                             .background(if (state.isCurrentActiveCycle) scheme.primary else scheme.secondary)
                                     )
                                     Text(
                                         text = if (state.isCurrentActiveCycle) {
-                                            "Active Cycle · ${daysLeft}d left"
+                                            "${daysLeft}d left"
                                         } else {
-                                            "Past Cycle · D${state.config.monthStartDay}"
+                                            "Past cycle"
                                         },
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontFeatureSettings = TabularFeatureSettings
@@ -174,28 +184,10 @@ fun HomeScreen(
                                     )
                                 }
                             }
-
-                            ExpressiveShapeBadge(
-                                polygon = MaterialShapes.Cookie9Sided,
-                                containerColor = scheme.surfaceContainerLowest.copy(alpha = 0.65f),
-                                size = 46.dp
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Eco,
-                                    contentDescription = null,
-                                    tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
                         }
 
                         // ONE unmistakable focal readout: what is truly safe to spend after reserving Rent & Savings
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "SAFE TO SPEND THIS MONTH",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onPrimaryContainer.copy(alpha = 0.76f)
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val heroEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                             AnimatedContent(
                                 targetState = state.freeAfterReserves,
@@ -211,22 +203,21 @@ fun HomeScreen(
                                     prefix = activeCurrencySymbol()
                                 )
                             }
-                            Text(
-                                text = if (state.unfundedSpacesReserve > 0.5) {
-                                    "After reserving ${formatCurrency(state.unfundedSpacesReserve)} for Rent & Savings"
-                                } else {
-                                    "Rent & Savings (${formatCurrency(state.totalSpacesBalance)}) already set aside ✓"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = TabularFeatureSettings
-                                ),
-                                color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (state.unfundedSpacesReserve > 0.5) {
+                                val vaultsLabel = state.config.vaultsLabel.ifBlank { "Spaces" }
+                                Text(
+                                    text = "Set aside ${formatCurrency(state.unfundedSpacesReserve)} for $vaultsLabel",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = TabularFeatureSettings
+                                    ),
+                                    color = scheme.onPrimaryContainer.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        // Compact Non-Truncating Dual Stat Capsules (titleLarge 18sp fits cleanly with zero ellipsis!)
+                        // Compact Non-Truncating Dual Stat Capsules
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -239,7 +230,7 @@ fun HomeScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = if (state.isCurrentActiveCycle) "DAILY PACE" else "AVG / DAY",
@@ -257,14 +248,6 @@ fun HomeScreen(
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                    Text(
-                                        text = if (state.isCurrentActiveCycle) "per day ($daysLeft left)" else "${state.currentCycle.totalDays}d cycle",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = TabularFeatureSettings
-                                        ),
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
                                 }
                             }
 
@@ -276,7 +259,7 @@ fun HomeScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = "TOTAL MONEY",
@@ -294,12 +277,6 @@ fun HomeScreen(
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                    Text(
-                                        text = "Wallets + Spaces",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -312,7 +289,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Spent This Month",
+                                    text = "Spent",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onPrimaryContainer.copy(alpha = 0.85f)
                                 )
@@ -396,47 +373,10 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Explicit Action Pills — BOTH open confirmation sheets (zero accidental silent transfers!)
+            // 2. Explicit Action Pills — clean primary/tonal Top Up when Payday Split is done; both side-by-side when pending
             item(key = "home_actions") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onPaydaySplitClick()
-                        },
-                        shape = CircleShape,
-                        color = if (state.paydaySplitDoneThisCycle) scheme.surfaceContainerHigh else scheme.tertiaryContainer,
-                        contentColor = if (state.paydaySplitDoneThisCycle) scheme.onSurfaceVariant else scheme.onTertiaryContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (state.paydaySplitDoneThisCycle) Icons.Rounded.CheckCircle else Icons.Rounded.Bolt,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (state.paydaySplitDoneThisCycle) "Rent & Sav Saved" else "Set Aside Rent",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
+                val weeklyCardName = state.config.weeklyCardName.ifBlank { "Card" }
+                if (state.paydaySplitDoneThisCycle) {
                     Surface(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -446,11 +386,12 @@ fun HomeScreen(
                         color = scheme.secondaryContainer,
                         contentColor = scheme.onSecondaryContainer,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(52.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -459,14 +400,87 @@ fun HomeScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Top Up ${state.config.weeklyCardName.ifBlank { "Card" }}",
+                                text = "Top Up $weeklyCardName",
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onPaydaySplitClick()
+                            },
+                            shape = CircleShape,
+                            color = scheme.tertiaryContainer,
+                            contentColor = scheme.onTertiaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bolt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Run Payday Split",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenWeeklyTopUp()
+                            },
+                            shape = CircleShape,
+                            color = scheme.secondaryContainer,
+                            contentColor = scheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Top Up $weeklyCardName",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -479,10 +493,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        ExpressiveSectionHeader(
-                            title = "Wallets",
-                            trailingHint = "Tap to adjust balance"
-                        )
+                        ExpressiveSectionHeader(title = "Wallets")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -549,7 +560,7 @@ fun HomeScreen(
                 }
             }
 
-            // 4. Telda Spaces Carousel (now visible right below Wallets!)
+            // 4. Telda Spaces / Vaults — full-width even Row when <= 2, LazyRow carousel when > 2
             item(key = "home_spaces") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ExpressiveSectionHeader(
@@ -559,122 +570,38 @@ fun HomeScreen(
                         onActionClick = onAddSpaceClick,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.spaces, key = { "space_${it.account.id}" }) { sp ->
-                            val isRent = sp.account.name.contains("Rent", true)
-                            val isSavings = sp.account.name.contains("Saving", true)
-                            val cardBg = when {
-                                isRent -> ext.rentVaultContainer
-                                isSavings -> ext.savingsVaultContainer
-                                else -> Color(sp.account.colorHex).copy(alpha = if (ext.isDark) 0.28f else 0.16f)
-                            }
-                            val cardFg = when {
-                                isRent -> ext.onRentVaultContainer
-                                isSavings -> ext.onSavingsVaultContainer
-                                else -> scheme.onSurface
-                            }
-                            val ringAccent = when {
-                                isRent -> ext.rentVault
-                                isSavings -> ext.savingsVault
-                                else -> Color(sp.account.colorHex)
-                            }
-                            val polygon = when {
-                                isRent -> MaterialShapes.SoftBurst
-                                isSavings -> MaterialShapes.Clover4Leaf
-                                else -> MaterialShapes.PuffyDiamond
-                            }
-                            val progress = if (sp.account.targetAmount > 0.0) {
-                                (sp.balance / sp.account.targetAmount).toFloat().coerceIn(0f, 1f)
-                            } else 0f
-                            val pct = (progress * 100).toInt()
-
-                            Surface(
-                                onClick = { onSpaceClick(sp) },
-                                shape = RoundedCornerShape(28.dp),
-                                color = cardBg,
-                                contentColor = cardFg,
+                    if (state.spaces.size <= 2) {
+                        if (state.spaces.isNotEmpty()) {
+                            Row(
                                 modifier = Modifier
-                                    .width(174.dp)
-                                    .height(178.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        ExpressiveWavyRingBadge(
-                                            progress = progress,
-                                            ringColor = ringAccent,
-                                            trackColor = ringAccent.copy(alpha = 0.22f),
-                                            innerPolygon = polygon,
-                                            innerContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.72f),
-                                            diameter = 58.dp,
-                                            innerSize = 40.dp
-                                        ) {
-                                            Icon(
-                                                imageVector = mizanIconForKey(sp.account.iconKey),
-                                                contentDescription = null,
-                                                tint = cardFg,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
-
-                                        if (sp.account.targetAmount > 0.0) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = scheme.surfaceContainerLowest.copy(alpha = 0.70f),
-                                                contentColor = scheme.onSurface
-                                            ) {
-                                                Text(
-                                                    text = "$pct%",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFeatureSettings = TabularFeatureSettings
-                                                    ),
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = sp.account.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = formatCurrency(sp.balance),
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFeatureSettings = TabularFeatureSettings
-                                            ),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (sp.account.targetAmount > 0.0) {
-                                                "of ${formatEgpNumber(sp.account.targetAmount)} goal"
-                                            } else {
-                                                "Tap to deposit"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFeatureSettings = TabularFeatureSettings
-                                            ),
-                                            color = cardFg.copy(alpha = 0.72f),
-                                            maxLines = 1
-                                        )
-                                    }
+                                state.spaces.forEach { sp ->
+                                    SpaceVaultCard(
+                                        space = sp,
+                                        onClick = { onSpaceClick(sp) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(176.dp)
+                                    )
                                 }
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.spaces, key = { "space_${it.account.id}" }) { sp ->
+                                SpaceVaultCard(
+                                    space = sp,
+                                    onClick = { onSpaceClick(sp) },
+                                    modifier = Modifier
+                                        .width(174.dp)
+                                        .height(176.dp)
+                                )
                             }
                         }
                     }
@@ -697,7 +624,7 @@ fun HomeScreen(
                     if (recentTransactions.isEmpty()) {
                         ExpressiveEmptyState(
                             title = "Quiet cycle so far",
-                            subtitle = "Tap the + button below to log your first expense, income, or transfer.",
+                            subtitle = "Tap + below to log an expense, income, or transfer.",
                             icon = Icons.AutoMirrored.Rounded.ReceiptLong
                         )
                     } else {
@@ -709,16 +636,8 @@ fun HomeScreen(
                                 val dateStr = Instant.ofEpochMilli(tx.timestampMillis)
                                     .atZone(zoneId).toLocalDate().format(dateFmt)
                                 val sub = when (tx.type) {
-                                    TxType.TRANSFER -> "Moved: ${acc?.name ?: "Wallet"} → ${toAcc?.name ?: "Space"} · $dateStr"
-                                    else -> buildString {
-                                        append(acc?.name ?: "Wallet")
-                                        append(" · ")
-                                        append(dateStr)
-                                        if (tx.note.isNotBlank()) {
-                                            append(" · ")
-                                            append(tx.note)
-                                        }
-                                    }
+                                    TxType.TRANSFER -> "${acc?.name ?: "Wallet"} → ${toAcc?.name ?: "Space"} · $dateStr"
+                                    else -> "${acc?.name ?: "Wallet"} · $dateStr"
                                 }
                                 val badgeBg = when (tx.type) {
                                     TxType.INCOME -> ext.incomeContainer
@@ -735,10 +654,10 @@ fun HomeScreen(
                                     TxType.TRANSFER -> scheme.secondary
                                     else -> scheme.onSurface
                                 }
-                                val signedAmount = when (tx.type) {
-                                    TxType.INCOME -> "+${formatEgpNumber(tx.amount)}"
-                                    TxType.TRANSFER -> formatEgpNumber(tx.amount)
-                                    else -> "-${formatEgpNumber(tx.amount)}"
+                                val signedAmountText = when (tx.type) {
+                                    TxType.INCOME -> formatCurrency(tx.amount, includeSign = true)
+                                    TxType.TRANSFER -> formatCurrency(tx.amount, includeSign = false)
+                                    else -> formatCurrency(-tx.amount, includeSign = true)
                                 }
 
                                 ExpressiveSegmentedRow(
@@ -747,10 +666,10 @@ fun HomeScreen(
                                     onClick = { onTransactionClick(tx) }
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         color = badgeBg,
                                         contentColor = badgeFg,
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -765,7 +684,10 @@ fun HomeScreen(
                                         }
                                     }
                                     Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Text(
                                             text = tx.title.ifBlank { cat?.name ?: "Transaction" },
                                             style = MaterialTheme.typography.titleMedium,
@@ -775,35 +697,149 @@ fun HomeScreen(
                                         )
                                         Text(
                                             text = sub,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = signedAmount,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = TabularFeatureSettings
-                                            ),
-                                            color = amountColor,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                        Text(
-                                            text = activeCurrencySymbol(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = scheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = signedAmountText,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = TabularFeatureSettings
+                                        ),
+                                        color = amountColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SpaceVaultCard(
+    space: AccountWithBalance,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = MaterialTheme.mizanColors
+    val isRent = space.account.name.contains("Rent", true)
+    val isSavings = space.account.name.contains("Saving", true)
+    val cardBg = when {
+        isRent -> ext.rentVaultContainer
+        isSavings -> ext.savingsVaultContainer
+        else -> Color(space.account.colorHex).copy(alpha = if (ext.isDark) 0.28f else 0.16f)
+    }
+    val cardFg = when {
+        isRent -> ext.onRentVaultContainer
+        isSavings -> ext.onSavingsVaultContainer
+        else -> scheme.onSurface
+    }
+    val ringAccent = when {
+        isRent -> ext.rentVault
+        isSavings -> ext.savingsVault
+        else -> Color(space.account.colorHex)
+    }
+    val polygon = when {
+        isRent -> MaterialShapes.SoftBurst
+        isSavings -> MaterialShapes.Clover4Leaf
+        else -> MaterialShapes.PuffyDiamond
+    }
+    val progress = if (space.account.targetAmount > 0.0) {
+        (space.balance / space.account.targetAmount).toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val pct = (progress * 100).toInt()
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = cardBg,
+        contentColor = cardFg,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ExpressiveWavyRingBadge(
+                    progress = progress,
+                    ringColor = ringAccent,
+                    trackColor = ringAccent.copy(alpha = 0.22f),
+                    innerPolygon = polygon,
+                    innerContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                    diameter = 58.dp,
+                    innerSize = 40.dp
+                ) {
+                    Icon(
+                        imageVector = mizanIconForKey(space.account.iconKey),
+                        contentDescription = null,
+                        tint = cardFg,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                if (space.account.targetAmount > 0.0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerLowest.copy(alpha = 0.70f),
+                        contentColor = scheme.onSurface
+                    ) {
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = TabularFeatureSettings
+                            ),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = space.account.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatCurrency(space.balance),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFeatureSettings = TabularFeatureSettings
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (space.account.targetAmount > 0.0) {
+                        "of ${formatEgpNumber(space.account.targetAmount)}"
+                    } else {
+                        "Tap to deposit"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = TabularFeatureSettings
+                    ),
+                    color = cardFg.copy(alpha = 0.72f),
+                    maxLines = 1
+                )
             }
         }
     }

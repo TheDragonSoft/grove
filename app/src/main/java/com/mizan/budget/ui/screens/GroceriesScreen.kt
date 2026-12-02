@@ -8,7 +8,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,14 +46,20 @@ import com.mizan.budget.ui.theme.activeCurrencyCode
 import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
+import com.mizan.budget.ui.theme.segmentedItemShape
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
 private enum class KitchenSubTab(val label: String) {
     SHOPPING("Shopping"),
-    RECIPES("Recipes"),
     WEEK_PLAN("Week Plan")
+}
+
+private enum class GroceryScopeFilter {
+    ALL,
+    CORE,
+    WEEK
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -88,14 +93,17 @@ fun GroceriesScreen(
     var subTabOrdinal by rememberSaveable { mutableIntStateOf(KitchenSubTab.SHOPPING.ordinal) }
     val activeSubTab = KitchenSubTab.entries.getOrElse(subTabOrdinal) { KitchenSubTab.SHOPPING }
 
-    var selectedAppliance by rememberSaveable { mutableStateOf("All") }
+    var scopeFilterOrdinal by rememberSaveable { mutableIntStateOf(GroceryScopeFilter.ALL.ordinal) }
+    val scopeFilter = GroceryScopeFilter.entries.getOrElse(scopeFilterOrdinal) { GroceryScopeFilter.ALL }
+
     var inspectingRecipe by remember { mutableStateOf<Recipe?>(null) }
     var editingGrocery by remember { mutableStateOf<GroceryItemEntity?>(null) }
     var showCheckoutSheet by remember { mutableStateOf(false) }
     var boughtDrawerExpanded by rememberSaveable(selectedWeek) { mutableStateOf(false) }
+    var prepExpanded by rememberSaveable(selectedWeek) { mutableStateOf(false) }
+    var splitExpanded by rememberSaveable(selectedWeek) { mutableStateOf(false) }
 
     val shoppingListState = rememberLazyListState()
-    val recipesListState = rememberLazyListState()
     val planListState = rememberLazyListState()
 
     val allCore = remember(state.groceryItems) {
@@ -115,6 +123,16 @@ fun GroceriesScreen(
         (allCore + allRotation).filter { it.isPurchasedIn(cycleKey, selectedWeek) }
     }
     val remainingCombined = remember(remainingCore, remainingRotation) { remainingCore + remainingRotation }
+    val filteredRemaining = remember(scopeFilter, remainingCombined, remainingCore, remainingRotation) {
+        when (scopeFilter) {
+            GroceryScopeFilter.ALL -> remainingCombined
+            GroceryScopeFilter.CORE -> remainingCore
+            GroceryScopeFilter.WEEK -> remainingRotation
+        }
+    }
+    val groupedByStore = remember(filteredRemaining) {
+        filteredRemaining.groupBy { it.store.trim().ifBlank { "Other" } }
+    }
     val checkedItems = remember(remainingCombined) { remainingCombined.filter { it.isChecked } }
     val checkedTotal = remember(checkedItems) { checkedItems.sumOf { it.unitPrice } }
     val remainingTotal = remember(remainingCombined) { remainingCombined.sumOf { it.unitPrice } }
@@ -146,7 +164,7 @@ fun GroceriesScreen(
             }
         )
 
-        // Pinned 3-way M3 Expressive Connected Sub-Navigation
+        // Pinned 2-way M3 Expressive Connected Sub-Navigation
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,7 +175,7 @@ fun GroceriesScreen(
                 selected = activeSubTab,
                 onSelect = { subTabOrdinal = it.ordinal },
                 labelOf = { it.label },
-                height = 48.dp,
+                height = 46.dp,
                 checkedContainerColor = scheme.tertiaryContainer,
                 checkedContentColor = scheme.onTertiaryContainer
             )
@@ -182,10 +200,10 @@ fun GroceriesScreen(
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 8.dp,
+                            top = 6.dp,
                             bottom = 120.dp + navBarBottom
                         ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // 4-way Connected Week Selector (marking active cycle week)
                         item(key = "shop_weeks") {
@@ -196,43 +214,42 @@ fun GroceriesScreen(
                                 labelOf = { wk ->
                                     if (wk == state.activeCycleWeekNumber && state.isCurrentActiveCycle) "Wk $wk •" else "Wk $wk"
                                 },
-                                height = 44.dp,
+                                height = 42.dp,
                                 checkedContainerColor = scheme.secondaryContainer,
                                 checkedContentColor = scheme.onSecondaryContainer
                             )
                         }
 
-                        // Basket Summary Hero Card + SplitButtonLayout
+                        // Compact Basket Summary Bar + SplitButtonLayout
                         item(key = "shop_hero") {
                             val weekComplete = remainingCombined.isEmpty() && boughtThisWeek.isNotEmpty()
+                            val cardContentColor = if (weekComplete) ext.onIncomeContainer else scheme.onTertiaryContainer
                             Surface(
-                                shape = RoundedCornerShape(28.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 color = if (weekComplete) ext.incomeContainer else scheme.tertiaryContainer,
-                                contentColor = if (weekComplete) ext.onIncomeContainer else scheme.onTertiaryContainer,
+                                contentColor = cardContentColor,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column {
-                                            Text(
-                                                text = "Week $selectedWeek Basket",
-                                                style = MaterialTheme.typography.titleMedium
-                                            )
-                                            if (selectedWeekObj != null) {
-                                                Text(
-                                                    text = selectedWeekObj.formatShortRange(),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = (if (weekComplete) ext.onIncomeContainer else scheme.onTertiaryContainer).copy(alpha = 0.72f)
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            text = if (selectedWeekObj != null) {
+                                                "Week $selectedWeek · ${selectedWeekObj.formatShortRange()}"
+                                            } else {
+                                                "Week $selectedWeek"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Surface(
                                             shape = CircleShape,
                                             color = scheme.surfaceContainerLowest.copy(alpha = 0.78f),
@@ -241,48 +258,54 @@ fun GroceriesScreen(
                                             Text(
                                                 text = if (weekComplete) {
                                                     "All ${boughtThisWeek.size} bought ✓"
-                                                } else if (boughtThisWeek.isNotEmpty()) {
-                                                    "${boughtThisWeek.size} bought · ${remainingCombined.size} left"
                                                 } else {
-                                                    "${checkedItems.size} / ${remainingCombined.size} checked"
+                                                    "${boughtThisWeek.size} bought · ${remainingCombined.size} left"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFeatureSettings = TabularFeatureSettings
                                                 ),
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                             )
                                         }
                                     }
 
-                                    if (!weekComplete) {
-                                        Row(
-                                            verticalAlignment = Alignment.Bottom,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = formatCurrency(checkedTotal),
-                                                style = MaterialTheme.typography.headlineMedium.copy(
-                                                    fontFeatureSettings = TabularFeatureSettings
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!weekComplete) {
+                                            Row(
+                                                verticalAlignment = Alignment.Bottom,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = formatCurrency(checkedTotal),
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        fontFeatureSettings = TabularFeatureSettings,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
-                                            )
-                                            Text(
-                                                text = "of ${formatCurrency(remainingTotal)} left",
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontFeatureSettings = TabularFeatureSettings
-                                                ),
-                                                color = scheme.onTertiaryContainer.copy(alpha = 0.76f),
-                                                modifier = Modifier.padding(bottom = 3.dp)
-                                            )
+                                                Text(
+                                                    text = "of ${formatCurrency(remainingTotal)} left",
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFeatureSettings = TabularFeatureSettings
+                                                    ),
+                                                    color = cardContentColor.copy(alpha = 0.78f),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(bottom = 2.dp)
+                                                )
+                                            }
                                         }
+                                        ExpressiveWavyLinearMeter(
+                                            progress = progressRatio,
+                                            color = if (weekComplete) ext.income else scheme.tertiary,
+                                            trackColor = cardContentColor.copy(alpha = 0.14f),
+                                            height = 6.dp,
+                                            wavelength = 22.dp
+                                        )
                                     }
-
-                                    ExpressiveWavyLinearMeter(
-                                        progress = progressRatio,
-                                        color = if (weekComplete) ext.income else scheme.tertiary,
-                                        trackColor = (if (weekComplete) ext.onIncomeContainer else scheme.onTertiaryContainer).copy(alpha = 0.14f),
-                                        height = 10.dp,
-                                        wavelength = 24.dp
-                                    )
 
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         SplitButtonLayout(
@@ -304,7 +327,7 @@ fun GroceriesScreen(
                                                         disabledContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.45f),
                                                         disabledContentColor = scheme.onTertiaryContainer.copy(alpha = 0.55f)
                                                     ),
-                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                    modifier = Modifier.heightIn(min = 44.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = if (weekComplete) Icons.AutoMirrored.Rounded.ArrowForward else Icons.Rounded.ShoppingCartCheckout,
@@ -314,7 +337,7 @@ fun GroceriesScreen(
                                                     Spacer(Modifier.width(8.dp))
                                                     Text(
                                                         text = when {
-                                                            weekComplete && selectedWeek < 4 -> "Preview Week ${selectedWeek + 1}"
+                                                            weekComplete && selectedWeek < 4 -> "Next: Week ${selectedWeek + 1}"
                                                             weekComplete -> "Week 4 Complete ✓"
                                                             checkedItems.isNotEmpty() -> "Log Checked (${formatCurrency(checkedTotal)})"
                                                             else -> "Check items to log"
@@ -335,7 +358,7 @@ fun GroceriesScreen(
                                                         containerColor = if (weekComplete) ext.income else scheme.tertiary,
                                                         contentColor = if (weekComplete) scheme.onPrimary else scheme.onTertiary
                                                     ),
-                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                    modifier = Modifier.heightIn(min = 44.dp)
                                                 ) {
                                                     Icon(
                                                         Icons.Rounded.KeyboardArrowDown,
@@ -371,7 +394,7 @@ fun GroceriesScreen(
                                             }
                                             if (boughtThisWeek.isNotEmpty()) {
                                                 DropdownMenuItem(
-                                                    text = { Text("Restore All Bought in Wk $selectedWeek") },
+                                                    text = { Text("Restore All Bought") },
                                                     leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null) },
                                                     onClick = {
                                                         splitMenuExpanded = false
@@ -380,7 +403,7 @@ fun GroceriesScreen(
                                                 )
                                             }
                                             DropdownMenuItem(
-                                                text = { Text("Import Grocery CSV") },
+                                                text = { Text("Import CSV") },
                                                 leadingIcon = { Icon(Icons.Rounded.UploadFile, contentDescription = null) },
                                                 onClick = {
                                                     splitMenuExpanded = false
@@ -393,12 +416,33 @@ fun GroceriesScreen(
                             }
                         }
 
+                        // Clean 3-way Filter Pill Row (All | Core | Wk X)
+                        if (!isBudgetingOnlyEmpty && remainingCombined.isNotEmpty()) {
+                            item(key = "shop_filter_pills") {
+                                ExpressiveConnectedButtonGroup(
+                                    items = GroceryScopeFilter.entries,
+                                    selected = scopeFilter,
+                                    onSelect = { scopeFilterOrdinal = it.ordinal },
+                                    labelOf = { filter ->
+                                        when (filter) {
+                                            GroceryScopeFilter.ALL -> "All (${remainingCombined.size})"
+                                            GroceryScopeFilter.CORE -> "Core (${remainingCore.size})"
+                                            GroceryScopeFilter.WEEK -> "Wk $selectedWeek (${remainingRotation.size})"
+                                        }
+                                    },
+                                    height = 38.dp,
+                                    checkedContainerColor = scheme.tertiaryContainer,
+                                    checkedContentColor = scheme.onTertiaryContainer
+                                )
+                            }
+                        }
+
                         // Empty state card when Kitchen has no items/recipes/plan (Budgeting-only or empty week)
                         if (isBudgetingOnlyEmpty) {
                             item(key = "shop_budgeting_empty") {
                                 KitchenEmptyStateCard(
                                     title = "Your Kitchen is Ready",
-                                    body = "Add grocery items manually with +, or open AI Setup Wizard from the menu to generate a tailored meal plan & grocery list.",
+                                    body = "Add grocery items manually with +, or open AI Setup Wizard from the menu to generate a meal plan & grocery list.",
                                     onAddItem = onRequestAddGrocery,
                                     onOpenMenu = onOpenDrawer
                                 )
@@ -407,7 +451,7 @@ fun GroceriesScreen(
                             item(key = "shop_week_empty_$selectedWeek") {
                                 KitchenEmptyStateCard(
                                     title = "No items in Week $selectedWeek",
-                                    body = "Add groceries for Week $selectedWeek or tap Recipes to push ingredients straight into this week's basket.",
+                                    body = "Add groceries for Week $selectedWeek or tap any meal on Week Plan to push its ingredients here.",
                                     onAddItem = onRequestAddGrocery,
                                     onOpenMenu = null
                                 )
@@ -447,7 +491,7 @@ fun GroceriesScreen(
                                             color = scheme.onSurface
                                         )
                                         Text(
-                                            text = "All ${boughtThisWeek.size} items were logged to Groceries. Your weekly core items are already ready for Week ${if (selectedWeek < 4) selectedWeek + 1 else 1} next cycle.",
+                                            text = "All ${boughtThisWeek.size} items logged to Groceries. Core items stay ready for Week ${if (selectedWeek < 4) selectedWeek + 1 else 1}.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = scheme.onSurfaceVariant
                                         )
@@ -456,27 +500,34 @@ fun GroceriesScreen(
                             }
                         }
 
-                        // Weekly Core Remaining List
-                        if (remainingCore.isNotEmpty()) {
-                            item(key = "shop_core") {
-                                GroceryGroupSection(
-                                    title = "Weekly Core · ${remainingCore.size} ${if (remainingCore.size == 1) "item" else "items"}",
-                                    items = remainingCore,
-                                    onToggle = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleItem(it)
-                                    },
-                                    onEdit = { editingGrocery = it }
-                                )
+                        // Empty notice when a scope filter has 0 items while other scope has items
+                        if (remainingCombined.isNotEmpty() && filteredRemaining.isEmpty()) {
+                            item(key = "shop_filter_empty") {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = scheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = when (scopeFilter) {
+                                            GroceryScopeFilter.CORE -> "All Core items in Week $selectedWeek are bought."
+                                            GroceryScopeFilter.WEEK -> "No Week $selectedWeek rotation items left."
+                                            GroceryScopeFilter.ALL -> "No items left."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                                    )
+                                }
                             }
                         }
 
-                        // Week X Rotation Remaining List
-                        if (remainingRotation.isNotEmpty()) {
-                            item(key = "shop_rotation_$selectedWeek") {
-                                GroceryGroupSection(
-                                    title = "Week $selectedWeek Rotation · ${remainingRotation.size} ${if (remainingRotation.size == 1) "item" else "items"}",
-                                    items = remainingRotation,
+                        // Store-Grouped Compact Checklist
+                        groupedByStore.forEach { (storeName, storeItems) ->
+                            item(key = "shop_store_${selectedWeek}_${scopeFilter.name}_$storeName") {
+                                StoreGroupedGrocerySection(
+                                    storeName = storeName,
+                                    items = storeItems,
                                     onToggle = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleItem(it)
@@ -588,242 +639,6 @@ fun GroceriesScreen(
                     }
                 }
 
-                KitchenSubTab.RECIPES -> {
-                    val appliances = remember(recipes) {
-                        listOf("All") + recipes
-                            .flatMap { it.appliances }
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .distinct()
-                    }
-                    LaunchedEffect(appliances) {
-                        if (selectedAppliance !in appliances) {
-                            selectedAppliance = "All"
-                        }
-                    }
-                    val filteredRecipes = remember(selectedAppliance, recipes) {
-                        if (selectedAppliance == "All") recipes
-                        else recipes.filter { r ->
-                            r.appliances.any { it.trim().equals(selectedAppliance, ignoreCase = true) }
-                        }
-                    }
-
-                    LazyColumn(
-                        state = recipesListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp + navBarBottom),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (recipes.isEmpty()) {
-                            item(key = "recipes_empty") {
-                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                    KitchenEmptyStateCard(
-                                        title = if (isBudgetingOnlyEmpty) "No Recipes Yet" else "No Recipes Added",
-                                        body = if (isBudgetingOnlyEmpty) {
-                                            "You can add grocery items manually, or open AI Setup Wizard from the menu to generate a tailored meal plan, recipes & grocery list!"
-                                        } else {
-                                            "Open AI Setup Wizard from the menu to generate recipes matched to your appliances and budget."
-                                        },
-                                        onAddItem = if (isBudgetingOnlyEmpty) onRequestAddGrocery else null,
-                                        onOpenMenu = onOpenDrawer
-                                    )
-                                }
-                            }
-                        } else {
-                            item(key = "recipe_filters") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(appliances) { app ->
-                                        val selected = app == selectedAppliance
-                                        val label = if (app == "All") "All (${recipes.size})" else app
-                                        TonalToggleButton(
-                                            checked = selected,
-                                            onCheckedChange = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                selectedAppliance = app
-                                            },
-                                            shapes = ToggleButtonDefaults.shapes(
-                                                shape = CircleShape,
-                                                pressedShape = RoundedCornerShape(14.dp),
-                                                checkedShape = CircleShape
-                                            ),
-                                            colors = ToggleButtonDefaults.tonalToggleButtonColors(
-                                                containerColor = scheme.surfaceContainerHigh,
-                                                contentColor = scheme.onSurfaceVariant,
-                                                checkedContainerColor = scheme.tertiaryContainer,
-                                                checkedContentColor = scheme.onTertiaryContainer
-                                            ),
-                                            modifier = Modifier.height(42.dp)
-                                        ) {
-                                            Text(label, style = MaterialTheme.typography.titleSmall)
-                                        }
-                                    }
-                                }
-                            }
-
-                            items(filteredRecipes, key = { "rec_${it.id}" }) { recipe ->
-                                val primaryApp = recipe.appliances.firstOrNull()?.takeIf { it.isNotBlank() } ?: "Kitchen"
-                                val (shapePoly, emblemBg, emblemFg, emblemIcon) = when {
-                                    primaryApp.contains("Air Fryer", true) || primaryApp.contains("Oven", true) || primaryApp.contains("Grill", true) -> Quad(
-                                        MaterialShapes.Sunny,
-                                        scheme.tertiaryContainer,
-                                        scheme.onTertiaryContainer,
-                                        Icons.Rounded.LocalFireDepartment
-                                    )
-                                    primaryApp.contains("Microwave", true) -> Quad(
-                                        MaterialShapes.PuffyDiamond,
-                                        scheme.secondaryContainer,
-                                        scheme.onSecondaryContainer,
-                                        Icons.Rounded.Microwave
-                                    )
-                                    else -> Quad(
-                                        MaterialShapes.Arch,
-                                        scheme.primaryContainer,
-                                        scheme.onPrimaryContainer,
-                                        Icons.Rounded.RiceBowl
-                                    )
-                                }
-
-                                Surface(
-                                    onClick = { inspectingRecipe = recipe },
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = scheme.surfaceContainerLowest,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        ExpressiveShapeBadge(
-                                            polygon = shapePoly,
-                                            containerColor = emblemBg,
-                                            size = 56.dp
-                                        ) {
-                                            Icon(
-                                                imageVector = emblemIcon,
-                                                contentDescription = primaryApp,
-                                                tint = emblemFg,
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                        }
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = recipe.title,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = scheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            val metaParts = buildList {
-                                                add(primaryApp)
-                                                if (recipe.tempLabel.isNotBlank()) add(recipe.tempLabel)
-                                                add("${recipe.totalMinutes} min")
-                                            }
-                                            Text(
-                                                text = metaParts.joinToString(" · "),
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontFeatureSettings = TabularFeatureSettings
-                                                ),
-                                                color = scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                if (recipe.caloriesKcal > 0) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = scheme.tertiaryContainer,
-                                                        contentColor = scheme.onTertiaryContainer
-                                                    ) {
-                                                        Text(
-                                                            text = "${recipe.caloriesKcal} kcal",
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontFeatureSettings = TabularFeatureSettings
-                                                            ),
-                                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                        )
-                                                    }
-                                                }
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = scheme.primaryContainer,
-                                                    contentColor = scheme.onPrimaryContainer
-                                                ) {
-                                                    Text(
-                                                        text = "${recipe.proteinGrams}g protein",
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFeatureSettings = TabularFeatureSettings
-                                                        ),
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = scheme.surfaceContainerHigh,
-                                                    contentColor = scheme.onSurface
-                                                ) {
-                                                    Text(
-                                                        text = "~${formatCurrency(recipe.estCost)}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFeatureSettings = TabularFeatureSettings
-                                                        ),
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                                val missingForWk = KitchenPantry.missingIngredientsForRecipe(recipe, weekStock)
-                                                val allBoughtForWk = missingForWk.isEmpty() && KitchenPantry.allRequiredBought(recipe, weekStock)
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = when {
-                                                        missingForWk.isNotEmpty() -> ext.warningContainer
-                                                        allBoughtForWk -> ext.incomeContainer
-                                                        else -> scheme.secondaryContainer
-                                                    },
-                                                    contentColor = when {
-                                                        missingForWk.isNotEmpty() -> ext.onWarningContainer
-                                                        allBoughtForWk -> ext.onIncomeContainer
-                                                        else -> scheme.onSecondaryContainer
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        text = when {
-                                                            missingForWk.isNotEmpty() -> "No ${missingForWk.first()} in Wk $selectedWeek"
-                                                            allBoughtForWk -> "Ready ✓"
-                                                            else -> "In Wk $selectedWeek ✓"
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Icon(
-                                            Icons.Rounded.ChevronRight,
-                                            contentDescription = "Open recipe",
-                                            tint = scheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 KitchenSubTab.WEEK_PLAN -> {
                     val today = remember { LocalDate.now() }
                     val recipeById = remember(recipes) { recipes.associateBy { it.id } }
@@ -895,14 +710,14 @@ fun GroceriesScreen(
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 8.dp,
+                            top = 6.dp,
                             bottom = 120.dp + navBarBottom
                         ),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // 0. Synced Week 1–4 Selector (linked directly to Shopping week!)
+                        // 0. Synced Week 1–4 Selector + Slim Parity Pill
                         item(key = "plan_weeks") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ExpressiveConnectedButtonGroup(
                                     items = listOf(1, 2, 3, 4),
                                     selected = selectedWeek,
@@ -910,35 +725,37 @@ fun GroceriesScreen(
                                     labelOf = { wk ->
                                         if (wk == state.activeCycleWeekNumber && state.isCurrentActiveCycle) "Wk $wk •" else "Wk $wk"
                                     },
-                                    height = 44.dp,
+                                    height = 42.dp,
                                     checkedContainerColor = scheme.secondaryContainer,
                                     checkedContentColor = scheme.onSecondaryContainer
                                 )
                                 if (totalSlots > 0) {
                                     val allMatched = matchedMealCount == totalSlots
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         color = if (allMatched) ext.incomeContainer else ext.warningContainer,
                                         contentColor = if (allMatched) ext.onIncomeContainer else ext.onWarningContainer,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Icon(
                                                 imageVector = if (allMatched) Icons.Rounded.Verified else Icons.Rounded.WarningAmber,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Text(
                                                 text = if (allMatched) {
                                                     "$matchedMealCount/$totalSlots meals matched to Week $selectedWeek groceries ✓"
                                                 } else {
-                                                    "$matchedMealCount/$totalSlots meals match your current Week $selectedWeek list"
+                                                    "$matchedMealCount/$totalSlots meals matched to Week $selectedWeek list"
                                                 },
-                                                style = MaterialTheme.typography.labelLarge
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -951,9 +768,9 @@ fun GroceriesScreen(
                                 KitchenEmptyStateCard(
                                     title = if (isBudgetingOnlyEmpty) "No Meal Plan Yet" else "No Meals in Week $selectedWeek",
                                     body = if (isBudgetingOnlyEmpty) {
-                                        "Add grocery items manually on Shopping, or open AI Setup Wizard from the menu to generate a tailored 4-week meal plan & grocery list!"
+                                        "Add grocery items on Shopping, or open AI Setup Wizard from the menu to generate a 4-week meal plan."
                                     } else {
-                                        "No meal schedule was saved for Week $selectedWeek. You can regenerate or customize your plan in AI Setup Wizard from the menu."
+                                        "No meal schedule saved for Week $selectedWeek."
                                     },
                                     onAddItem = if (isBudgetingOnlyEmpty) onRequestAddGrocery else null,
                                     onOpenMenu = onOpenDrawer
@@ -961,40 +778,66 @@ fun GroceriesScreen(
                             }
                         }
 
-                        // 1. Weekly Prep & Marinade Playbook (DB-backed)
+                        // 1. Foldable Week Prep Card (collapsed by default)
                         if (prepItems.isNotEmpty()) {
                             item(key = "plan_marinade_$selectedWeek") {
+                                val prepCountLabel = if (prepItems.any { it.contains("Bag", ignoreCase = true) }) {
+                                    "${prepItems.size} ${if (prepItems.size == 1) "bag" else "bags"}"
+                                } else {
+                                    "${prepItems.size} ${if (prepItems.size == 1) "step" else "steps"}"
+                                }
                                 Surface(
-                                    shape = RoundedCornerShape(28.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = scheme.tertiaryContainer,
                                     contentColor = scheme.onTertiaryContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(20.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
+                                    Column {
                                         Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .clickable(role = Role.Button) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    prepExpanded = !prepExpanded
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            ExpressiveShapeBadge(
-                                                polygon = MaterialShapes.Sunny,
-                                                containerColor = scheme.surfaceContainerLowest.copy(alpha = 0.75f),
-                                                size = 46.dp
+                                            Icon(
+                                                Icons.Rounded.Timer,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = prepTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = prepCountLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFeatureSettings = TabularFeatureSettings
+                                                ),
+                                                color = scheme.onTertiaryContainer.copy(alpha = 0.78f),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Icon(
+                                                imageVector = if (prepExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                contentDescription = if (prepExpanded) "Collapse prep" else "Expand prep",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        AnimatedVisibility(visible = prepExpanded) {
+                                            Column(
+                                                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(
-                                                    Icons.Rounded.Timer,
-                                                    contentDescription = null,
-                                                    tint = scheme.onTertiaryContainer,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                            Column {
-                                                Text(
-                                                    text = prepTitle,
-                                                    style = MaterialTheme.typography.headlineSmall
-                                                )
                                                 if (prepSubtitle.isNotBlank()) {
                                                     Text(
                                                         text = prepSubtitle,
@@ -1002,58 +845,55 @@ fun GroceriesScreen(
                                                         color = scheme.onTertiaryContainer.copy(alpha = 0.8f)
                                                     )
                                                 }
-                                            }
-                                        }
+                                                prepItems.forEachIndexed { idx, line ->
+                                                    val parts = line.split(":", limit = 2)
+                                                    val heading = parts.firstOrNull()?.substringAfter("·")?.trim()
+                                                        ?.takeIf { it.isNotBlank() } ?: "Prep ${idx + 1}"
+                                                    val detail = parts.getOrNull(1)?.trim() ?: line
+                                                    val badgeLabel = if (line.contains("Bag", ignoreCase = true)) {
+                                                        "Bag ${idx + 1}"
+                                                    } else {
+                                                        "Prep ${idx + 1}"
+                                                    }
 
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            prepItems.forEachIndexed { idx, line ->
-                                                val parts = line.split(":", limit = 2)
-                                                val heading = parts.firstOrNull()?.substringAfter("·")?.trim()
-                                                    ?.takeIf { it.isNotBlank() } ?: "Prep ${idx + 1}"
-                                                val detail = parts.getOrNull(1)?.trim() ?: line
-                                                val badgeLabel = if (line.contains("Bag", ignoreCase = true)) {
-                                                    "Bag ${idx + 1}"
-                                                } else {
-                                                    "Prep ${idx + 1}"
-                                                }
-
-                                                Surface(
-                                                    shape = RoundedCornerShape(20.dp),
-                                                    color = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
-                                                    contentColor = scheme.onSurface,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.padding(14.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    Surface(
+                                                        shape = RoundedCornerShape(16.dp),
+                                                        color = scheme.surfaceContainerLowest.copy(alpha = 0.88f),
+                                                        contentColor = scheme.onSurface,
+                                                        modifier = Modifier.fillMaxWidth()
                                                     ) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        Column(
+                                                            modifier = Modifier.padding(12.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(5.dp)
                                                         ) {
-                                                            Surface(
-                                                                shape = CircleShape,
-                                                                color = scheme.tertiary,
-                                                                contentColor = scheme.onTertiary
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                             ) {
+                                                                Surface(
+                                                                    shape = CircleShape,
+                                                                    color = scheme.tertiary,
+                                                                    contentColor = scheme.onTertiary
+                                                                ) {
+                                                                    Text(
+                                                                        text = badgeLabel,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                                    )
+                                                                }
                                                                 Text(
-                                                                    text = badgeLabel,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                                    text = heading,
+                                                                    style = MaterialTheme.typography.titleSmall,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
                                                             Text(
-                                                                text = heading,
-                                                                style = MaterialTheme.typography.titleMedium,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
+                                                                text = detail,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = scheme.onSurfaceVariant
                                                             )
                                                         }
-                                                        Text(
-                                                            text = detail,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = scheme.onSurfaceVariant
-                                                        )
                                                     }
                                                 }
                                             }
@@ -1063,40 +903,76 @@ fun GroceriesScreen(
                             }
                         }
 
-                        // 2. Weekly Grocery Split Across Meals (DB-backed)
+                        // 2. Foldable Grocery Split Card (collapsed by default)
                         if (splitNotes.isNotEmpty()) {
                             item(key = "plan_grocery_split_$selectedWeek") {
                                 Surface(
-                                    shape = RoundedCornerShape(28.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = scheme.secondaryContainer,
                                     contentColor = scheme.onSecondaryContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = if (totalSlots > 0) {
-                                                "How Week $selectedWeek Groceries Split ($totalSlots Meals)"
-                                            } else {
-                                                "How Week $selectedWeek Groceries Split"
-                                            },
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
-                                        splitNotes.forEach { (slot, summary) ->
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = scheme.surfaceContainerLowest.copy(alpha = 0.82f),
-                                                contentColor = scheme.onSurface,
-                                                modifier = Modifier.fillMaxWidth()
+                                    Column {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .clickable(role = Role.Button) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    splitExpanded = !splitExpanded
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.RestaurantMenu,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = "Grocery Split",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "$totalSlots meals",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFeatureSettings = TabularFeatureSettings
+                                                ),
+                                                color = scheme.onSecondaryContainer.copy(alpha = 0.78f),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Icon(
+                                                imageVector = if (splitExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                contentDescription = if (splitExpanded) "Collapse grocery split" else "Expand grocery split",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        AnimatedVisibility(visible = splitExpanded) {
+                                            Column(
+                                                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                                ) {
-                                                    Text(slot, style = MaterialTheme.typography.labelLarge, color = scheme.secondary)
-                                                    Text(summary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                                splitNotes.forEach { (slot, summary) ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(16.dp),
+                                                        color = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                                                        contentColor = scheme.onSurface,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.padding(12.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                        ) {
+                                                            Text(slot, style = MaterialTheme.typography.labelLarge, color = scheme.secondary)
+                                                            Text(summary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1105,191 +981,227 @@ fun GroceriesScreen(
                             }
                         }
 
-                        // 3. Full Day Schedule aligned to Cycle Start
+                        // 3. Zero-Truncation Menu Header + Day Schedule
                         if (orderedWeekDays.isNotEmpty()) {
-                            item(key = "plan_schedule_$selectedWeek") {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    ExpressiveSectionHeader(
-                                        title = "Week $selectedWeek Menu (Starts ${activeWeekStart.format(dateFmt)})",
-                                        trailingHint = "$totalSlots recipes · Tap any meal"
+                            item(key = "plan_menu_header_$selectedWeek") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 4.dp, end = 4.dp, top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Week $selectedWeek Menu",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = scheme.surfaceContainerHigh,
+                                        contentColor = scheme.onSurfaceVariant
+                                    ) {
+                                        Text(
+                                            text = "${activeWeekStart.format(dateFmt)} – ${activeWeekStart.plusDays(6).format(dateFmt)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFeatureSettings = TabularFeatureSettings
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        orderedWeekDays.forEach { (date, plan, dayIdx) ->
-                                            val isToday = date == today
-                                            val bfastRecipe = recipeById[plan.breakfastRecipeId]
-                                            val lunchRecipe = recipeById[plan.lunchRecipeId]
-                                            val dinnerRecipe = recipeById[plan.dinnerRecipeId]
-                                            val shortDay = plan.day.take(3).uppercase(Locale.US)
-                                            val dayKcal = (bfastRecipe?.caloriesKcal ?: 0) +
-                                                (lunchRecipe?.caloriesKcal ?: 0) +
-                                                (dinnerRecipe?.caloriesKcal ?: 0)
-                                            val dayProtein = (bfastRecipe?.proteinGrams ?: 0) +
-                                                (lunchRecipe?.proteinGrams ?: 0) +
-                                                (dinnerRecipe?.proteinGrams ?: 0)
+                            items(
+                                items = orderedWeekDays,
+                                key = { (_, plan, dayIdx) -> "plan_day_${selectedWeek}_${dayIdx}_${plan.day}" }
+                            ) { (date, plan, dayIdx) ->
+                                val isToday = date == today
+                                val bfastRecipe = recipeById[plan.breakfastRecipeId]
+                                val lunchRecipe = recipeById[plan.lunchRecipeId]
+                                val dinnerRecipe = recipeById[plan.dinnerRecipeId]
+                                val shortDay = plan.day.take(3).uppercase(Locale.US)
+                                val dayKcal = (bfastRecipe?.caloriesKcal ?: 0) +
+                                    (lunchRecipe?.caloriesKcal ?: 0) +
+                                    (dinnerRecipe?.caloriesKcal ?: 0)
+                                val dayProtein = (bfastRecipe?.proteinGrams ?: 0) +
+                                    (lunchRecipe?.proteinGrams ?: 0) +
+                                    (dinnerRecipe?.proteinGrams ?: 0)
 
-                                            Surface(
-                                                shape = RoundedCornerShape(26.dp),
-                                                color = if (isToday) scheme.primaryContainer else scheme.surfaceContainerLowest,
-                                                contentColor = if (isToday) scheme.onPrimaryContainer else scheme.onSurface,
-                                                modifier = Modifier.fillMaxWidth()
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = if (isToday) scheme.primaryContainer else scheme.surfaceContainerLowest,
+                                    contentColor = if (isToday) scheme.onPrimaryContainer else scheme.onSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        // Day Header (Date-aligned to Cycle Start)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            ExpressiveShapeBadge(
+                                                polygon = MaterialShapes.Slanted,
+                                                containerColor = if (isToday) scheme.primary else scheme.surfaceContainerHigh,
+                                                size = 42.dp
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(16.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                Text(
+                                                    text = shortDay,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (isToday) scheme.onPrimary else scheme.onSurface
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    // Day Header (Date-aligned to Cycle Start)
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                    ) {
-                                                        ExpressiveShapeBadge(
-                                                            polygon = MaterialShapes.Slanted,
-                                                            containerColor = if (isToday) scheme.primary else scheme.surfaceContainerHigh,
-                                                            size = 42.dp
-                                                        ) {
-                                                            Text(
-                                                                text = shortDay,
-                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                                color = if (isToday) scheme.onPrimary else scheme.onSurface
-                                                            )
-                                                        }
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                            ) {
-                                                                Text(
-                                                                    text = "${plan.day} · ${date.format(dateFmt)}",
-                                                                    style = MaterialTheme.typography.titleLarge.copy(
-                                                                        fontFeatureSettings = TabularFeatureSettings
-                                                                    )
-                                                                )
-                                                                if (isToday) {
-                                                                    Surface(
-                                                                        shape = CircleShape,
-                                                                        color = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
-                                                                        contentColor = scheme.primary
-                                                                    ) {
-                                                                        Text(
-                                                                            "TODAY",
-                                                                            style = MaterialTheme.typography.labelSmall,
-                                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                            Text(
-                                                                text = if (plan.appliances.isNotBlank()) {
-                                                                    "Day $dayIdx of Wk $selectedWeek · ${plan.appliances}"
-                                                                } else {
-                                                                    "Day $dayIdx of Wk $selectedWeek"
-                                                                },
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = if (isToday) scheme.onPrimaryContainer.copy(0.75f) else scheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
-
-                                                    // Always-on Daily Calories (kcal) + Protein (g) Macro Summary Pill
-                                                    if (dayKcal > 0 || dayProtein > 0) {
-                                                        val calTarget = state.config.dailyCalorieTarget
-                                                        val proTarget = state.config.dailyProteinTarget
-                                                        val kcalText = if (calTarget > 0) {
-                                                            "${formatEgpNumber(dayKcal.toDouble())} / ${formatEgpNumber(calTarget.toDouble())} kcal"
-                                                        } else {
-                                                            "${formatEgpNumber(dayKcal.toDouble())} kcal"
-                                                        }
-                                                        val proteinText = if (proTarget > 0) {
-                                                            "${dayProtein}g / ${proTarget}g P"
-                                                        } else {
-                                                            "${dayProtein}g P"
-                                                        }
+                                                    Text(
+                                                        text = "${plan.day} · ${date.format(dateFmt)}",
+                                                        style = MaterialTheme.typography.titleLarge.copy(
+                                                            fontFeatureSettings = TabularFeatureSettings
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (isToday) {
                                                         Surface(
                                                             shape = CircleShape,
-                                                            color = if (isToday) {
-                                                                scheme.surfaceContainerLowest.copy(alpha = 0.82f)
-                                                            } else {
-                                                                scheme.tertiaryContainer.copy(alpha = 0.68f)
-                                                            },
-                                                            contentColor = if (isToday) scheme.onSurface else scheme.onTertiaryContainer
+                                                            color = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                                                            contentColor = scheme.primary
                                                         ) {
-                                                            Row(
-                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Rounded.LocalFireDepartment,
-                                                                    contentDescription = null,
-                                                                    modifier = Modifier.size(14.dp)
-                                                                )
-                                                                Text(
-                                                                    text = "$kcalText · $proteinText",
-                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                        fontFeatureSettings = TabularFeatureSettings
-                                                                    )
-                                                                )
-                                                            }
+                                                            Text(
+                                                                "TODAY",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                            )
                                                         }
                                                     }
+                                                }
+                                                Text(
+                                                    text = if (plan.appliances.isNotBlank()) {
+                                                        "Day $dayIdx · ${plan.appliances}"
+                                                    } else {
+                                                        "Day $dayIdx of Wk $selectedWeek"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isToday) scheme.onPrimaryContainer.copy(0.75f) else scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
 
-                                                    // Breakfast Slot
-                                                    if (plan.breakfast.isNotBlank() || bfastRecipe != null) {
-                                                        MealSlotRow(
-                                                            badge = "BREAKFAST",
-                                                            badgeBg = scheme.tertiaryContainer,
-                                                            badgeFg = scheme.onTertiaryContainer,
-                                                            mealTitle = plan.breakfast.ifBlank { bfastRecipe?.title.orEmpty() },
-                                                            missingItems = bfastRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
-                                                            allBought = bfastRecipe != null && KitchenPantry.allRequiredBought(bfastRecipe, weekStock),
-                                                            hasRecipe = bfastRecipe != null,
-                                                            isTodayCard = isToday,
-                                                            onClick = { bfastRecipe?.let { inspectingRecipe = it } }
-                                                        )
-                                                    }
-
-                                                    // Lunch Slot
-                                                    if (plan.lunch.isNotBlank() || lunchRecipe != null) {
-                                                        MealSlotRow(
-                                                            badge = "LUNCH",
-                                                            badgeBg = if (isToday) scheme.surfaceContainerLowest.copy(0.85f) else scheme.primaryContainer,
-                                                            badgeFg = if (isToday) scheme.primary else scheme.onPrimaryContainer,
-                                                            mealTitle = plan.lunch.ifBlank { lunchRecipe?.title.orEmpty() },
-                                                            missingItems = lunchRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
-                                                            allBought = lunchRecipe != null && KitchenPantry.allRequiredBought(lunchRecipe, weekStock),
-                                                            hasRecipe = lunchRecipe != null,
-                                                            isTodayCard = isToday,
-                                                            onClick = { lunchRecipe?.let { inspectingRecipe = it } }
-                                                        )
-                                                    }
-
-                                                    // Dinner Slot
-                                                    if (plan.dinner.isNotBlank() || dinnerRecipe != null) {
-                                                        MealSlotRow(
-                                                            badge = "DINNER",
-                                                            badgeBg = scheme.secondaryContainer,
-                                                            badgeFg = scheme.onSecondaryContainer,
-                                                            mealTitle = plan.dinner.ifBlank { dinnerRecipe?.title.orEmpty() },
-                                                            missingItems = dinnerRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
-                                                            allBought = dinnerRecipe != null && KitchenPantry.allRequiredBought(dinnerRecipe, weekStock),
-                                                            hasRecipe = dinnerRecipe != null,
-                                                            isTodayCard = isToday,
-                                                            onClick = { dinnerRecipe?.let { inspectingRecipe = it } }
-                                                        )
-                                                    }
-
-                                                    if (plan.tip.isNotBlank()) {
-                                                        Text(
-                                                            text = plan.tip,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = if (isToday) scheme.onPrimaryContainer.copy(0.78f) else scheme.onSurfaceVariant,
-                                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                                        )
-                                                    }
+                                        // Daily Calories (kcal) + Protein (g) Macro Summary Pill
+                                        if (dayKcal > 0 || dayProtein > 0) {
+                                            val calTarget = state.config.dailyCalorieTarget
+                                            val proTarget = state.config.dailyProteinTarget
+                                            val kcalText = if (calTarget > 0) {
+                                                "${formatEgpNumber(dayKcal.toDouble())} / ${formatEgpNumber(calTarget.toDouble())} kcal"
+                                            } else {
+                                                "${formatEgpNumber(dayKcal.toDouble())} kcal"
+                                            }
+                                            val proteinText = if (proTarget > 0) {
+                                                "${dayProtein}g / ${proTarget}g P"
+                                            } else {
+                                                "${dayProtein}g P"
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (isToday) {
+                                                    scheme.surfaceContainerLowest.copy(alpha = 0.82f)
+                                                } else {
+                                                    scheme.tertiaryContainer.copy(alpha = 0.68f)
+                                                },
+                                                contentColor = if (isToday) scheme.onSurface else scheme.onTertiaryContainer
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.LocalFireDepartment,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "$kcalText · $proteinText",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFeatureSettings = TabularFeatureSettings
+                                                        ),
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
                                                 }
                                             }
+                                        }
+
+                                        // Breakfast Slot
+                                        if (plan.breakfast.isNotBlank() || bfastRecipe != null) {
+                                            MealSlotRow(
+                                                badge = "BREAKFAST",
+                                                badgeBg = scheme.tertiaryContainer,
+                                                badgeFg = scheme.onTertiaryContainer,
+                                                mealTitle = plan.breakfast.ifBlank { bfastRecipe?.title.orEmpty() },
+                                                missingItems = bfastRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
+                                                allBought = bfastRecipe != null && KitchenPantry.allRequiredBought(bfastRecipe, weekStock),
+                                                hasRecipe = bfastRecipe != null,
+                                                isTodayCard = isToday,
+                                                onClick = { bfastRecipe?.let { inspectingRecipe = it } }
+                                            )
+                                        }
+
+                                        // Lunch Slot
+                                        if (plan.lunch.isNotBlank() || lunchRecipe != null) {
+                                            MealSlotRow(
+                                                badge = "LUNCH",
+                                                badgeBg = if (isToday) scheme.surfaceContainerLowest.copy(0.85f) else scheme.primaryContainer,
+                                                badgeFg = if (isToday) scheme.primary else scheme.onPrimaryContainer,
+                                                mealTitle = plan.lunch.ifBlank { lunchRecipe?.title.orEmpty() },
+                                                missingItems = lunchRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
+                                                allBought = lunchRecipe != null && KitchenPantry.allRequiredBought(lunchRecipe, weekStock),
+                                                hasRecipe = lunchRecipe != null,
+                                                isTodayCard = isToday,
+                                                onClick = { lunchRecipe?.let { inspectingRecipe = it } }
+                                            )
+                                        }
+
+                                        // Dinner Slot
+                                        if (plan.dinner.isNotBlank() || dinnerRecipe != null) {
+                                            MealSlotRow(
+                                                badge = "DINNER",
+                                                badgeBg = scheme.secondaryContainer,
+                                                badgeFg = scheme.onSecondaryContainer,
+                                                mealTitle = plan.dinner.ifBlank { dinnerRecipe?.title.orEmpty() },
+                                                missingItems = dinnerRecipe?.let { KitchenPantry.missingIngredientsForRecipe(it, weekStock) }.orEmpty(),
+                                                allBought = dinnerRecipe != null && KitchenPantry.allRequiredBought(dinnerRecipe, weekStock),
+                                                hasRecipe = dinnerRecipe != null,
+                                                isTodayCard = isToday,
+                                                onClick = { dinnerRecipe?.let { inspectingRecipe = it } }
+                                            )
+                                        }
+
+                                        if (plan.tip.isNotBlank()) {
+                                            Text(
+                                                text = plan.tip,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isToday) scheme.onPrimaryContainer.copy(0.78f) else scheme.onSurfaceVariant,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -1426,84 +1338,115 @@ private fun MealSlotRow(
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
-
 @Composable
-private fun GroceryGroupSection(
-    title: String,
+private fun StoreGroupedGrocerySection(
+    storeName: String,
     items: List<GroceryItemEntity>,
     onToggle: (GroceryItemEntity) -> Unit,
     onEdit: (GroceryItemEntity) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ExpressiveSectionHeader(title = title)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    val storeTotal = remember(items) { items.sumOf { it.unitPrice } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Clean 1-line store header with zero truncation
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = storeName,
+                style = MaterialTheme.typography.titleLarge,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${items.size} · ${formatCurrency(storeTotal)}",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFeatureSettings = TabularFeatureSettings
+                ),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items.forEachIndexed { idx, item ->
-                ExpressiveSegmentedRow(
-                    index = idx,
-                    count = items.size,
+                val scopeLabel = if (item.weekNumber == 0) "Core" else "Wk ${item.weekNumber}"
+                val inlineMeta = listOf(item.quantityLabel.trim(), scopeLabel)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+
+                Surface(
                     onClick = { onEdit(item) },
-                    contentPadding = PaddingValues(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                    shape = segmentedItemShape(idx, items.size),
+                    color = scheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Checkbox(
-                        checked = item.isChecked,
-                        onCheckedChange = { onToggle(item) },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = scheme.tertiary,
-                            checkmarkColor = scheme.onTertiary
-                        )
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .alpha(if (item.isChecked) 0.55f else 1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
-                            ),
-                            color = scheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Checkbox) { onToggle(item) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Checkbox(
+                                checked = item.isChecked,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = scheme.tertiary,
+                                    checkmarkColor = scheme.onTertiary
+                                )
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(if (item.isChecked) 0.54f else 1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
-                                text = item.quantityLabel,
+                                text = item.name,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                ),
+                                color = scheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = inlineMeta,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurfaceVariant
-                            ) {
-                                Text(
-                                    text = item.store,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatCurrency(item.unitPrice),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFeatureSettings = TabularFeatureSettings,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (item.isChecked) scheme.onSurfaceVariant else scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatCurrency(item.unitPrice),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = TabularFeatureSettings
-                        ),
-                        color = if (item.isChecked) scheme.onSurfaceVariant else scheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false
-                    )
                 }
             }
         }

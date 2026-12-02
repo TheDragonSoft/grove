@@ -75,6 +75,10 @@ data class MizanUiState(
     val monthTotalExpense: Double = 0.0,
     val monthNonRentExpense: Double = 0.0,
     val monthTotalIncome: Double = 0.0,
+    val prevCycleNonRentExpense: Double = 0.0,
+    val prevCycleCategorySpent: Map<Long, Double> = emptyMap(),
+    val weeklyExpenseTotals: List<Double> = listOf(0.0, 0.0, 0.0, 0.0),
+    val cycleDaysElapsed: Int = 1,
     val nonRentBudgetTotal: Double = 9000.0,
     val pocket2Budget: Double = 2350.0,
     val pocket2Spent: Double = 0.0,
@@ -181,6 +185,7 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
         val activeWeekNumber = if (isCurrentActiveCycle) cycle.weekNumberFor(today) else 1
         // Per-category expense sums bucketed into Cycle Weeks 1..4
         val catWeekSpentMap = mutableMapOf<Long, MutableMap<Int, Double>>()
+        val weeklyTotals = DoubleArray(4)
 
         for (tx in cycleTxs) {
             when (tx.type) {
@@ -198,12 +203,15 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
                     val d = Instant.ofEpochMilli(tx.timestampMillis).atZone(zoneId).toLocalDate()
                     val txWeek = cycle.weekNumberFor(d)
                     val cid = tx.categoryId
+                    val cat = cid?.let { catMap[it] }
+                    if (cat?.pocketGroup != PocketGroup.POCKET_1) {
+                        weeklyTotals[(txWeek - 1).coerceIn(0, 3)] += tx.amount
+                    }
                     if (cid != null) {
                         catSpentMap[cid] = (catSpentMap[cid] ?: 0.0) + tx.amount
                         catCountMap[cid] = (catCountMap[cid] ?: 0) + 1
                         val wkMap = catWeekSpentMap.getOrPut(cid) { mutableMapOf() }
                         wkMap[txWeek] = (wkMap[txWeek] ?: 0.0) + tx.amount
-                        val cat = catMap[cid]
                         if (cat != null) {
                             when (cat.pocketGroup) {
                                 PocketGroup.POCKET_1 -> {
@@ -219,6 +227,24 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
                     }
                     dateSumMap[d] = (dateSumMap[d] ?: 0.0) + tx.amount
                     dateCntMap[d] = (dateCntMap[d] ?: 0) + 1
+                }
+            }
+        }
+
+        val prevCycle = cycle.shift(-1, base.config.monthStartDay)
+        val prevCycleStartMillis = prevCycle.startMillis(zoneId)
+        val prevCycleEndMillis = prevCycle.endExclusiveMillis(zoneId)
+        var prevCycleNonRentExpense = 0.0
+        val prevCycleCategorySpent = mutableMapOf<Long, Double>()
+        for (tx in base.transactions) {
+            if (tx.type == TxType.EXPENSE && tx.timestampMillis in prevCycleStartMillis until prevCycleEndMillis) {
+                val cid = tx.categoryId
+                val cat = cid?.let { catMap[it] }
+                if (cat?.pocketGroup != PocketGroup.POCKET_1) {
+                    prevCycleNonRentExpense += tx.amount
+                    if (cid != null) {
+                        prevCycleCategorySpent[cid] = (prevCycleCategorySpent[cid] ?: 0.0) + tx.amount
+                    }
                 }
             }
         }
@@ -286,6 +312,11 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
 
         val daysRemaining = if (isCurrentActiveCycle) {
             max(1, (ChronoUnit.DAYS.between(today, cycle.endInclusive) + 1).toInt())
+        } else {
+            cycle.totalDays
+        }
+        val cycleDaysElapsed = if (isCurrentActiveCycle) {
+            (ChronoUnit.DAYS.between(cycle.start, today).toInt() + 1).coerceIn(1, cycle.totalDays)
         } else {
             cycle.totalDays
         }
@@ -366,6 +397,10 @@ class MizanViewModel(private val repo: MizanRepository) : ViewModel() {
             monthTotalExpense = totalExp,
             monthNonRentExpense = nonRentExp,
             monthTotalIncome = totalInc,
+            prevCycleNonRentExpense = prevCycleNonRentExpense,
+            prevCycleCategorySpent = prevCycleCategorySpent,
+            weeklyExpenseTotals = weeklyTotals.toList(),
+            cycleDaysElapsed = cycleDaysElapsed,
             nonRentBudgetTotal = nonRentBudget,
             pocket2Budget = pocket2Budget,
             pocket2Spent = pocket2Spent,

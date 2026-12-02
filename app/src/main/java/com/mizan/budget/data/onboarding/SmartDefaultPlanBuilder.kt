@@ -123,8 +123,11 @@ object SmartDefaultPlanBuilder {
         }
 
         val categories = buildCategories(profile, income, rent, savings)
-        val groceriesBudget = categories.firstOrNull { it.name == "Groceries" }?.monthlyBudget ?: 0.0
-        val billsBudget = categories.firstOrNull { it.name == "Bills & Fees" }?.monthlyBudget ?: 0.0
+        val groceriesBudget = categories.firstOrNull { it.name.equals("Groceries", ignoreCase = true) }?.monthlyBudget ?: 0.0
+        val billsCategory = categories.firstOrNull {
+            !it.isFlexiblePot && (it.name.equals("Bills & Fees", ignoreCase = true) || it.name.equals("Bills & Utilities", ignoreCase = true))
+        }
+        val billsBudget = billsCategory?.monthlyBudget ?: 0.0
 
         val plannedBills = buildPlannedBills(
             profile = profile,
@@ -132,6 +135,9 @@ object SmartDefaultPlanBuilder {
             rent = rent,
             savings = savings,
             billsBudget = billsBudget,
+            billsCategoryName = billsCategory?.name ?: "Bills & Fees",
+            hasSubscriptionsCategory = categories.any { !it.isFlexiblePot && it.name.equals("Subscriptions", ignoreCase = true) },
+            subscriptionsBudget = categories.firstOrNull { !it.isFlexiblePot && it.name.equals("Subscriptions", ignoreCase = true) }?.monthlyBudget ?: 0.0,
             startDay = startDay,
             bankName = bankName,
             rentSpaceName = rentSpaceName,
@@ -196,55 +202,119 @@ object SmartDefaultPlanBuilder {
         rent: Double,
         savings: Double
     ): List<ImportedCategory> {
-        val templates = mutableListOf(
-            WeightedCategoryTemplate("Groceries", "groceries", 0xFF0B6B4F, PocketGroup.POCKET_3, 0.36),
-            WeightedCategoryTemplate(
-                name = "Bills & Fees",
-                iconKey = "bills",
-                colorHex = 0xFF7D3E8A,
-                pocketGroup = PocketGroup.POCKET_2,
-                weight = if (profile.hasSubscriptions) 0.18 else 0.14
-            ),
-            WeightedCategoryTemplate("Household", "household", 0xFF546524, PocketGroup.POCKET_2, 0.05),
-            WeightedCategoryTemplate("Personal", "personal", 0xFF3E52A1, PocketGroup.POCKET_2, 0.08)
-        )
+        val palette = listOf(0xFF006874, 0xFF7D3E8A, 0xFFA64419, 0xFF3E52A1)
+        val flexLower = profile.flexiblePotCategories
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
-        if (profile.hasPartner) {
-            templates += WeightedCategoryTemplate("Dates", "dates", 0xFFB83146, PocketGroup.POCKET_3, 0.14)
-        }
-        if (profile.hasPets) {
-            templates += WeightedCategoryTemplate("Pets", "pets", 0xFF006874, PocketGroup.POCKET_2, 0.07, isFlexiblePot = true)
-        }
-        if (profile.smokes) {
-            templates += WeightedCategoryTemplate("Cigarettes", "cigarettes", 0xFF9C6500, PocketGroup.POCKET_3, 0.05)
-        }
-        if (profile.hasCommute) {
-            templates += WeightedCategoryTemplate("Transport", "transport", 0xFF3E52A1, PocketGroup.POCKET_3, 0.10)
-        }
-        if (profile.hasGym) {
-            templates += WeightedCategoryTemplate("Gym & Fitness", "medical", 0xFF0B6B4F, PocketGroup.POCKET_2, 0.06)
-        }
-        if (profile.hasFamilySupport) {
-            templates += WeightedCategoryTemplate("Family Support", "gift", 0xFFB83146, PocketGroup.POCKET_2, 0.10)
-        }
-        if (profile.hasDebt) {
-            templates += WeightedCategoryTemplate("Debt & Loans", "bills", 0xFF9C6500, PocketGroup.POCKET_2, 0.10)
-        }
-
-        val existingNames = templates.map { it.name.lowercase() }.toMutableSet()
-        profile.customCategories.forEachIndexed { idx, rawName ->
-            val clean = rawName.trim()
-            if (clean.isNotEmpty() && existingNames.add(clean.lowercase())) {
-                val icon = PlanImportEngine.inferCategoryIconKey(clean)
-                val palette = listOf(0xFF006874, 0xFF7D3E8A, 0xFFA64419, 0xFF3E52A1)
-                templates += WeightedCategoryTemplate(
-                    name = clean,
-                    iconKey = icon,
-                    colorHex = palette[idx % palette.size],
-                    pocketGroup = PocketGroup.POCKET_2,
-                    weight = 0.06
-                )
+        fun isMarkedFlexible(name: String, vararg aliases: String): Boolean {
+            val candidates = (listOf(name) + aliases.toList()).map { it.lowercase() }
+            return flexLower.any { flex ->
+                candidates.any { c -> c == flex || c.contains(flex) || flex.contains(c) }
             }
+        }
+
+        fun templateForName(rawName: String, customIdx: Int): WeightedCategoryTemplate? {
+            val clean = rawName.trim()
+            if (clean.isEmpty()) return null
+            val lower = clean.lowercase()
+            if (lower == "rent" || lower == "savings") return null
+            return when (lower) {
+                "groceries" -> WeightedCategoryTemplate("Groceries", "groceries", 0xFF0B6B4F, PocketGroup.POCKET_3, 0.36)
+                "bills & fees", "bills & utilities", "bills" -> WeightedCategoryTemplate(
+                    name = "Bills & Fees",
+                    iconKey = "bills",
+                    colorHex = 0xFF7D3E8A,
+                    pocketGroup = PocketGroup.POCKET_2,
+                    weight = if (profile.hasSubscriptions && profile.selectedCategories.none { it.equals("Subscriptions", true) }) 0.18 else 0.14
+                )
+                "household" -> WeightedCategoryTemplate("Household", "household", 0xFF546524, PocketGroup.POCKET_2, 0.05)
+                "personal", "personal care" -> WeightedCategoryTemplate("Personal", "personal", 0xFF3E52A1, PocketGroup.POCKET_2, 0.08)
+                "dates", "partner / dates", "partner" -> WeightedCategoryTemplate("Dates", "dates", 0xFFB83146, PocketGroup.POCKET_3, 0.14)
+                "pets" -> WeightedCategoryTemplate("Pets", "pets", 0xFF006874, PocketGroup.POCKET_2, 0.07, isFlexiblePot = true)
+                "cigarettes", "smoking / vaping", "smoking" -> WeightedCategoryTemplate("Cigarettes", "cigarettes", 0xFF9C6500, PocketGroup.POCKET_3, 0.05)
+                "transport", "commute / transport", "commute" -> WeightedCategoryTemplate("Transport", "transport", 0xFF3E52A1, PocketGroup.POCKET_3, 0.10)
+                "dining & takeout", "dining" -> WeightedCategoryTemplate("Dining & Takeout", "food", 0xFFA64419, PocketGroup.POCKET_3, 0.10)
+                "coffee & snacks", "coffee" -> WeightedCategoryTemplate("Coffee & Snacks", "coffee", 0xFFA64419, PocketGroup.POCKET_3, 0.06)
+                "gym & fitness", "gym" -> WeightedCategoryTemplate("Gym & Fitness", "medical", 0xFF0B6B4F, PocketGroup.POCKET_2, 0.06)
+                "health & medical", "health", "medical" -> WeightedCategoryTemplate("Health & Medical", "medical", 0xFFB83146, PocketGroup.POCKET_2, 0.06)
+                "subscriptions" -> WeightedCategoryTemplate("Subscriptions", "bills", 0xFF7D3E8A, PocketGroup.POCKET_2, 0.05)
+                "shopping" -> WeightedCategoryTemplate("Shopping", "shopping", 0xFF7D3E8A, PocketGroup.POCKET_2, 0.07)
+                "entertainment" -> WeightedCategoryTemplate("Entertainment", "entertainment", 0xFF9C6500, PocketGroup.POCKET_2, 0.06)
+                "family support" -> WeightedCategoryTemplate("Family Support", "gift", 0xFFB83146, PocketGroup.POCKET_2, 0.10)
+                "debt & loans", "debt / loans", "debt" -> WeightedCategoryTemplate("Debt & Loans", "bills", 0xFF9C6500, PocketGroup.POCKET_2, 0.10)
+                "education" -> WeightedCategoryTemplate("Education", "personal", 0xFF3E52A1, PocketGroup.POCKET_2, 0.07)
+                "gifts" -> WeightedCategoryTemplate("Gifts", "gift", 0xFFB83146, PocketGroup.POCKET_2, 0.05, isFlexiblePot = true)
+                else -> {
+                    val icon = PlanImportEngine.inferCategoryIconKey(clean)
+                    val pocket = if (isMarkedFlexible(clean)) {
+                        PocketGroup.POCKET_2
+                    } else if (icon in setOf("groceries", "dates", "coffee", "food", "transport", "cigarettes")) {
+                        PocketGroup.POCKET_3
+                    } else {
+                        PocketGroup.POCKET_2
+                    }
+                    WeightedCategoryTemplate(
+                        name = clean,
+                        iconKey = icon,
+                        colorHex = palette[customIdx % palette.size],
+                        pocketGroup = pocket,
+                        weight = 0.06
+                    )
+                }
+            }
+        }
+
+        val templates = mutableListOf<WeightedCategoryTemplate>()
+        val existingNames = mutableSetOf<String>()
+        var customCounter = 0
+
+        fun addTemplate(tpl: WeightedCategoryTemplate?) {
+            if (tpl != null && existingNames.add(tpl.name.lowercase())) {
+                val forceFlex = isMarkedFlexible(tpl.name)
+                templates += if (forceFlex) {
+                    tpl.copy(pocketGroup = PocketGroup.POCKET_2, isFlexiblePot = true)
+                } else {
+                    tpl
+                }
+            }
+        }
+
+        if (profile.selectedCategories.isEmpty()) {
+            addTemplate(templateForName("Groceries", 0))
+            addTemplate(templateForName("Bills & Fees", 0))
+            addTemplate(templateForName("Household", 0))
+            addTemplate(templateForName("Personal", 0))
+            if (profile.hasCommute) addTemplate(templateForName("Transport", 0))
+        } else {
+            if (profile.includeKitchen || profile.selectedCategories.any { it.equals("Groceries", ignoreCase = true) }) {
+                addTemplate(templateForName("Groceries", 0))
+            }
+            profile.selectedCategories.forEach { raw ->
+                addTemplate(templateForName(raw, customCounter++))
+            }
+        }
+
+        if (profile.hasPartner) addTemplate(templateForName("Dates", 0))
+        if (profile.hasPets) addTemplate(templateForName("Pets", 0))
+        if (profile.smokes) addTemplate(templateForName("Cigarettes", 0))
+        if (profile.hasGym) addTemplate(templateForName("Gym & Fitness", 0))
+        if (profile.hasFamilySupport) addTemplate(templateForName("Family Support", 0))
+        if (profile.hasDebt) addTemplate(templateForName("Debt & Loans", 0))
+
+        profile.customCategories.forEach { rawName ->
+            addTemplate(templateForName(rawName, customCounter++))
+        }
+        profile.flexiblePotCategories.forEach { rawName ->
+            val tpl = templateForName(rawName, customCounter++)
+            if (tpl != null) {
+                addTemplate(tpl.copy(pocketGroup = PocketGroup.POCKET_2, isFlexiblePot = true))
+            }
+        }
+
+        if (templates.isEmpty()) {
+            addTemplate(templateForName("Personal", 0))
         }
 
         val spendablePool = max(0.0, income - rent - savings)
@@ -260,7 +330,7 @@ object SmartDefaultPlanBuilder {
             }
             val currentSum = raw.sum()
             val diff = if (useWholeUnits) round(spendablePool - currentSum) else round2(spendablePool - currentSum)
-            // Adjust Groceries (index 0) so total category caps equal monthlyIncome cleanly
+            // Adjust anchor category (index 0, Groceries when present) so total category caps equal monthlyIncome cleanly
             raw[0] = max(0.0, if (useWholeUnits) raw[0] + diff else round2(raw[0] + diff))
             raw
         }
@@ -305,6 +375,9 @@ object SmartDefaultPlanBuilder {
         rent: Double,
         savings: Double,
         billsBudget: Double,
+        billsCategoryName: String,
+        hasSubscriptionsCategory: Boolean,
+        subscriptionsBudget: Double,
         startDay: Int,
         bankName: String,
         rentSpaceName: String,
@@ -352,7 +425,7 @@ object SmartDefaultPlanBuilder {
                     dayOfMonth = 4,
                     type = TxType.EXPENSE,
                     accountName = bankName,
-                    categoryName = "Bills & Fees"
+                    categoryName = billsCategoryName
                 )
             }
             if (utilities > 0.0) {
@@ -362,10 +435,10 @@ object SmartDefaultPlanBuilder {
                     dayOfMonth = 4,
                     type = TxType.EXPENSE,
                     accountName = bankName,
-                    categoryName = "Bills & Fees"
+                    categoryName = billsCategoryName
                 )
             }
-            if (profile.hasSubscriptions) {
+            if (profile.hasSubscriptions && !hasSubscriptionsCategory) {
                 val subs = roundClean(billsBudget * 0.18, billsBudget)
                 if (subs > 0.0) {
                     bills += ImportedPlannedBill(
@@ -374,10 +447,20 @@ object SmartDefaultPlanBuilder {
                         dayOfMonth = 6,
                         type = TxType.EXPENSE,
                         accountName = bankName,
-                        categoryName = "Bills & Fees"
+                        categoryName = billsCategoryName
                     )
                 }
             }
+        }
+        if (hasSubscriptionsCategory && subscriptionsBudget >= 5.0) {
+            bills += ImportedPlannedBill(
+                title = "Subscriptions",
+                amount = roundClean(subscriptionsBudget * 0.85, subscriptionsBudget),
+                dayOfMonth = 6,
+                type = TxType.EXPENSE,
+                accountName = bankName,
+                categoryName = "Subscriptions"
+            )
         }
         return bills
     }

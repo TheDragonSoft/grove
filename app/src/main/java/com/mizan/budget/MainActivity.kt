@@ -273,7 +273,7 @@ fun MizanAppRoot(
                             foodNotes = cfg.dietNotes
                         )
                     } else {
-                        OnboardingProfile()
+                        OnboardingProfile.universalFresh()
                     }
                 }
                 OnboardingWizardScreen(
