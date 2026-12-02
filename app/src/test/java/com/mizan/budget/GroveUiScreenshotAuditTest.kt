@@ -362,9 +362,9 @@ class GroveUiScreenshotAuditTest {
                 onDeletePlanned = {}
             )
         }
-        // Pets is no longer a fixed bill; it shows pay-as-you-go remaining, Wk 1..4 spend, and quick-log buttons
+        // Pets is no longer a fixed bill; it shows clean remaining, cap pill, Wk 1..4 spend, and quick-log buttons
         composeRule.onNodeWithText("Pet Food & Litter").assertDoesNotExist()
-        composeRule.onNodeWithText("Pay as you go · no fixed bill").assertExists()
+        composeRule.onNodeWithText("500/mo").assertExists()
         composeRule.onNodeWithText("EGP 200 left", substring = true).assertExists()
         composeRule.onNodeWithText("100").assertExists()
         composeRule.onNodeWithText("200").assertExists()
@@ -511,8 +511,156 @@ class GroveUiScreenshotAuditTest {
             )
         }
         composeRule.onNodeWithText("Step 1 of 5").assertExists()
-        composeRule.onAllNodesWithText("Egypt", substring = true).onFirst().assertExists()
-        composeRule.onAllNodesWithText("United Kingdom", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("Country & Currency", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("Select your country", substring = true).onFirst().assertExists()
+    }
+
+    @Test
+    fun captureRedesignedInsightsAndWizardSteps() {
+        val base = sampleState().copy(
+            prevCycleNonRentExpense = 1020.0,
+            weeklyExpenseTotals = listOf(877.5, 620.0, 0.0, 0.0),
+            cycleDaysElapsed = 5
+        )
+        renderAndSave("10_insights_v25", dark = false) {
+            TransactionsScreen(
+                state = base,
+                onBack = {},
+                onShiftMonth = {},
+                onJumpToToday = {},
+                onOpenCsvHub = {},
+                onTransactionClick = {}
+            )
+        }
+        composeRule.onNodeWithText("Spending Pace").assertExists()
+        composeRule.onNodeWithText("Daily Avg").assertExists()
+    }
+
+    @Test
+    fun captureHomeLowerV25() {
+        val st = sampleState()
+        renderAndSave("11_home_lower_v25", dark = false, afterCompose = {
+            composeRule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Week 1 Grocery Run", substring = true))
+        }) {
+            HomeScreen(
+                state = st,
+                onOpenDrawer = {}, onOpenGuide = {}, onShiftMonth = {}, onJumpToToday = {},
+                onOpenCycleSettings = {}, onAccountClick = {}, onSpaceClick = {}, onAddSpaceClick = {},
+                onPaydaySplitClick = {}, onOpenWeeklyTopUp = {}, onOpenWeeklyBudget = {},
+                onTransactionClick = {}, onOpenInsights = {}
+            )
+            MizanGooglePhotosBottomBar(true, MizanTab.HOME, {}, {}, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+
+    @Test
+    fun captureHomeDarkV25() {
+        val st = sampleState()
+        renderAndSave("12_home_dark_v25", dark = true) {
+            HomeScreen(
+                state = st,
+                onOpenDrawer = {}, onOpenGuide = {}, onShiftMonth = {}, onJumpToToday = {},
+                onOpenCycleSettings = {}, onAccountClick = {}, onSpaceClick = {}, onAddSpaceClick = {},
+                onPaydaySplitClick = {}, onOpenWeeklyTopUp = {}, onOpenWeeklyBudget = {},
+                onTransactionClick = {}, onOpenInsights = {}
+            )
+            MizanGooglePhotosBottomBar(true, MizanTab.HOME, {}, {}, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+
+    private fun universalWizardProfile() = com.mizan.budget.data.onboarding.OnboardingProfile.universalFresh().copy(
+        monthlyIncome = 3200.0,
+        rentAmount = 1000.0,
+        savingsGoal = 500.0
+    )
+
+    @Test
+    fun captureWizardStep2V25() {
+        renderAndSave("13_wizard_step2_v25", dark = false, afterCompose = {
+            composeRule.onNodeWithText("Next Step").performClick()
+            composeRule.waitForIdle()
+        }) {
+            OnboardingWizardScreen(
+                isRerun = false,
+                initialProfile = universalWizardProfile(),
+                onApplyPlan = { _, _ -> true }
+            )
+        }
+        composeRule.onNodeWithText("Step 2 of 5").assertExists()
+        composeRule.onAllNodesWithText("Main Bank", substring = true).onFirst().assertExists()
+    }
+
+    @Test
+    fun captureWizardStep3V25() {
+        renderAndSave("14_wizard_step3_v25", dark = false, afterCompose = {
+            repeat(2) { composeRule.onNodeWithText("Next Step").performClick(); composeRule.waitForIdle() }
+        }) {
+            OnboardingWizardScreen(
+                isRerun = false,
+                initialProfile = universalWizardProfile(),
+                onApplyPlan = { _, _ -> true }
+            )
+        }
+        composeRule.onNodeWithText("Step 3 of 5").assertExists()
+        composeRule.onAllNodesWithText("Groceries", substring = true).onFirst().assertExists()
+    }
+
+    @Test
+    fun captureWizardStep4V25() {
+        renderAndSave("15_wizard_step4_v25", dark = false, afterCompose = {
+            repeat(3) { composeRule.onNodeWithText("Next Step").performClick(); composeRule.waitForIdle() }
+        }) {
+            OnboardingWizardScreen(
+                isRerun = false,
+                initialProfile = universalWizardProfile(),
+                onApplyPlan = { _, _ -> true }
+            )
+        }
+        composeRule.onNodeWithText("Step 4 of 5").assertExists()
+        composeRule.onAllNodesWithText("Air Fryer", substring = true).onFirst().assertExists()
+    }
+
+    @Test
+    fun captureWizardStep5V25() {
+        renderAndSave("16_wizard_step5_v25", dark = false, afterCompose = {
+            repeat(3) { composeRule.onNodeWithText("Next Step").performClick(); composeRule.waitForIdle() }
+            composeRule.onNodeWithText("Continue to AI Bridge").performClick()
+            composeRule.waitForIdle()
+        }) {
+            OnboardingWizardScreen(
+                isRerun = false,
+                initialProfile = universalWizardProfile(),
+                onApplyPlan = { _, _ -> true }
+            )
+        }
+        composeRule.onNodeWithText("Step 5 of 5").assertExists()
+    }
+
+    @Test
+    fun captureBudgetFullMonthV25() {
+        val st = sampleState()
+        renderAndSave("17_budget_full_month_v25", dark = false, afterCompose = {
+            composeRule.onNodeWithText("Full Month").performClick()
+            composeRule.waitForIdle()
+        }) {
+            BudgetsScreen(
+                state = st,
+                onOpenDrawer = {},
+                onShiftMonth = {},
+                onJumpToToday = {},
+                onOpenCsvHub = {},
+                onOpenConfigDialog = {},
+                onOpenInsights = {},
+                onPaydaySplitClick = {},
+                onUpdateCategoryBudget = { _, _ -> },
+                onAddCategory = { _, _, _, _ -> },
+                onRequestPayPlanned = {},
+                onAddPlanned = { _, _, _, _, _, _ -> },
+                onDeletePlanned = {}
+            )
+            MizanGooglePhotosBottomBar(true, MizanTab.BUDGETS, {}, {}, Modifier.align(Alignment.BottomCenter))
+        }
+        composeRule.onAllNodesWithText("Pets", substring = true).onFirst().assertExists()
     }
 
     @Test

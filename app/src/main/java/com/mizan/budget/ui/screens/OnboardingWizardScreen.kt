@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -20,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +63,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Kitchen
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Public
@@ -67,7 +71,6 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Verified
@@ -77,10 +80,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -114,6 +114,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,6 +136,7 @@ import com.mizan.budget.ui.components.MizanTonalTextField
 import com.mizan.budget.ui.theme.TabularFeatureSettings
 import com.mizan.budget.ui.theme.formatEgpNumber
 import com.mizan.budget.ui.theme.mizanColors
+import com.mizan.budget.ui.theme.segmentedItemShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -144,6 +146,34 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private const val TOTAL_WIZARD_STEPS = 5
+
+private val ESSENTIAL_CATEGORIES = listOf(
+    "Groceries",
+    "Bills & Utilities",
+    "Transport",
+    "Household",
+    "Health & Medical"
+)
+
+private val EVERYDAY_FUN_CATEGORIES = listOf(
+    "Dining & Takeout",
+    "Coffee & Snacks",
+    "Partner / Dates",
+    "Gym & Fitness",
+    "Subscriptions",
+    "Shopping",
+    "Entertainment",
+    "Smoking / Vaping"
+)
+
+private val LIFE_PAYGO_CATEGORIES = listOf(
+    "Pets",
+    "Personal Care",
+    "Family Support",
+    "Debt / Loans",
+    "Education",
+    "Gifts"
+)
 
 private val APPLIANCE_OPTIONS = listOf(
     "Air Fryer",
@@ -161,8 +191,7 @@ private val DIET_TAG_OPTIONS = listOf(
     "Budget-First",
     "Vegetarian",
     "Dairy-Free",
-    "Low-Carb",
-    "No Pork"
+    "Low-Carb"
 )
 
 private data class NutritionPreset(
@@ -172,17 +201,17 @@ private data class NutritionPreset(
 )
 
 private val NUTRITION_PRESETS = listOf(
-    NutritionPreset("1,800 kcal · 130g P", 1800, 130),
-    NutritionPreset("2,100 kcal · 150g P", 2100, 150),
-    NutritionPreset("2,500 kcal · 170g P", 2500, 170),
-    NutritionPreset("No targets", 0, 0)
+    NutritionPreset("1,800 kcal · 130g", 1800, 130),
+    NutritionPreset("2,200 kcal · 145g", 2200, 145),
+    NutritionPreset("2,800 kcal · 160g", 2800, 160),
+    NutritionPreset("No target", 0, 0)
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingWizardScreen(
     isRerun: Boolean,
-    initialProfile: OnboardingProfile = OnboardingProfile(),
+    initialProfile: OnboardingProfile = OnboardingProfile.universalFresh(),
     onClose: (() -> Unit)? = null, // non-null when opened from Drawer so user can cancel back to app
     onApplyPlan: suspend (ImportedGrovePlan, PlanApplyMode) -> Boolean
 ) {
@@ -197,26 +226,70 @@ fun OnboardingWizardScreen(
         CountryProfiles.byCode(initialProfile.countryCode)
     }
 
-    val normalizedInitialAppliances = remember(initialProfile) {
-        initialProfile.appliances.map { raw ->
+    val normalizedInitialProfile = remember(initialProfile, isRerun) {
+        val normalizedApps = initialProfile.appliances.map { raw ->
             if (raw.equals("Stove/Hob", ignoreCase = true)) "Stove / Hob" else raw
         }.toSet()
-    }
 
-    var profile by remember {
-        mutableStateOf(
+        val initialSelectedCats = if (initialProfile.selectedCategories.isNotEmpty()) {
+            initialProfile.selectedCategories
+        } else {
+            buildSet {
+                addAll(ESSENTIAL_CATEGORIES)
+                if (initialProfile.hasPartner) add("Partner / Dates")
+                if (initialProfile.hasPets) add("Pets")
+                if (initialProfile.smokes) add("Smoking / Vaping")
+                if (initialProfile.hasGym) add("Gym & Fitness")
+                if (initialProfile.hasFamilySupport) add("Family Support")
+                if (initialProfile.hasDebt) add("Debt / Loans")
+            }
+        }
+
+        val initialFlexPots = if (initialProfile.flexiblePotCategories.isNotEmpty()) {
+            initialProfile.flexiblePotCategories
+        } else if ("Pets" in initialSelectedCats || initialProfile.hasPets) {
+            setOf("Pets")
+        } else {
+            emptySet()
+        }
+
+        val defaultStores = initialProfile.preferredStores.ifBlank {
+            if (!isRerun && initialProfile.countryCode.isNotBlank()) {
+                initialPreset.sampleStores.joinToString(", ")
+            } else {
+                ""
+            }
+        }
+
+        syncCategoryBooleans(
             initialProfile.copy(
-                appliances = normalizedInitialAppliances,
-                preferredStores = initialProfile.preferredStores.ifBlank {
-                    if (!isRerun) initialPreset.sampleStores.joinToString(", ") else ""
-                }
+                appliances = normalizedApps,
+                preferredStores = defaultStores,
+                selectedCategories = initialSelectedCats,
+                flexiblePotCategories = initialFlexPots
             )
         )
     }
 
+    var profile by remember { mutableStateOf(normalizedInitialProfile) }
+
     // Step navigation
     var currentStep by remember { mutableIntStateOf(1) }
     var stepDirection by remember { mutableIntStateOf(1) }
+
+    // Guided accordion states per step (0 = first card, 1 = second card)
+    var step1ActiveCard by remember { mutableIntStateOf(0) }
+    var step1CardACompleted by remember { mutableStateOf(isRerun || initialProfile.countryCode.isNotBlank()) }
+    var step1CardBCompleted by remember { mutableStateOf(isRerun || initialProfile.monthlyIncome > 0.0) }
+
+    var step2ActiveCard by remember { mutableIntStateOf(0) }
+    var step2CardACompleted by remember { mutableStateOf(isRerun) }
+
+    var step3ActiveCard by remember { mutableIntStateOf(0) }
+    var step3CardACompleted by remember { mutableStateOf(isRerun) }
+
+    var step4ActiveCard by remember { mutableIntStateOf(0) }
+    var step4CardACompleted by remember { mutableStateOf(isRerun) }
 
     // Editable text representations (kept in sync with `profile`)
     var cityText by remember { mutableStateOf(profile.city) }
@@ -251,8 +324,14 @@ fun OnboardingWizardScreen(
     var userEditedWallets by remember { mutableStateOf(isRerun) }
     var userEditedStores by remember { mutableStateOf(isRerun) }
 
-    // Step 5 AI Bridge states
+    // Step 1 Country Picker Bottom Sheet
+    var showCountryPickerSheet by remember { mutableStateOf(false) }
+
+    // Step 5 Guided 2-Phase AI Bridge states
     var promptCopied by remember { mutableStateOf(false) }
+    var phaseAExpanded by remember { mutableStateOf(true) }
+    var phaseBExpanded by remember { mutableStateOf(false) }
+    var copiedAgainPulse by remember { mutableStateOf(false) }
     var showPromptPreview by remember { mutableStateOf(false) }
     var showManualPaste by remember { mutableStateOf(false) }
     var manualJsonText by remember { mutableStateOf("") }
@@ -270,10 +349,10 @@ fun OnboardingWizardScreen(
     var applyError by remember { mutableStateOf<String?>(null) }
     var fixPromptCopied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(promptCopied) {
-        if (promptCopied) {
-            delay(2500)
-            promptCopied = false
+    LaunchedEffect(copiedAgainPulse) {
+        if (copiedAgainPulse) {
+            delay(1800)
+            copiedAgainPulse = false
         }
     }
 
@@ -325,7 +404,7 @@ fun OnboardingWizardScreen(
         currentStep = clamped
     }
 
-    BackHandler(enabled = (activeParseResult == null) && (currentStep > 1 || onClose != null)) {
+    BackHandler(enabled = (activeParseResult == null) && !showCountryPickerSheet && (currentStep > 1 || onClose != null)) {
         if (currentStep > 1) {
             goToStep(currentStep - 1)
         } else {
@@ -375,6 +454,7 @@ fun OnboardingWizardScreen(
             vaultsLabel = vaultsLabelText.trim(),
             preferredStores = preferredStoresText.trim()
         )
+        showCountryPickerSheet = false
     }
 
     fun openSmartDefaultsPreview() {
@@ -397,13 +477,13 @@ fun OnboardingWizardScreen(
 
     fun validateStep(step: Int): String? = when (step) {
         1 -> when {
-            profile.monthlyIncome <= 0.0 -> "Enter your monthly net income to continue."
             profile.currencyCode.isBlank() || profile.currencySymbol.isBlank() -> "Enter a currency code and symbol."
+            profile.monthlyIncome <= 0.0 -> "Enter your monthly net income to continue."
             else -> null
         }
         2 -> when {
             profile.bankName.isBlank() || profile.weeklyCardName.isBlank() || profile.vaultsLabel.isBlank() ->
-                "Give names to your bank, weekly card, and vaults."
+                "Name your bank, spending card, and vaults."
             else -> null
         }
         else -> null
@@ -465,7 +545,7 @@ fun OnboardingWizardScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (step) {
                     1 -> Step1WhereAndMoney(
@@ -476,7 +556,19 @@ fun OnboardingWizardScreen(
                         incomeText = incomeText,
                         rentText = rentText,
                         savingsText = savingsText,
-                        onSelectCountry = ::selectCountry,
+                        activeCard = step1ActiveCard,
+                        cardACompleted = step1CardACompleted,
+                        cardBCompleted = step1CardBCompleted,
+                        onOpenCountryPicker = { showCountryPickerSheet = true },
+                        onExpandCard = { idx ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step1ActiveCard = idx
+                        },
+                        onConfirmRegion = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step1CardACompleted = true
+                            step1ActiveCard = 1
+                        },
                         onCityChange = {
                             userEditedCity = true
                             cityText = it
@@ -496,7 +588,9 @@ fun OnboardingWizardScreen(
                             val clean = sanitizeDecimalInput(raw)
                             userEditedIncome = true
                             incomeText = clean
-                            profile = profile.copy(monthlyIncome = clean.toDoubleOrNull() ?: 0.0)
+                            val parsed = clean.toDoubleOrNull() ?: 0.0
+                            profile = profile.copy(monthlyIncome = parsed)
+                            if (parsed > 0.0) step1CardBCompleted = true
                         },
                         onMonthStartDayChange = { day ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -521,6 +615,17 @@ fun OnboardingWizardScreen(
                         bankNameText = bankNameText,
                         weeklyCardNameText = weeklyCardNameText,
                         vaultsLabelText = vaultsLabelText,
+                        activeCard = step2ActiveCard,
+                        cardACompleted = step2CardACompleted,
+                        onExpandCard = { idx ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step2ActiveCard = idx
+                        },
+                        onConfirmWallets = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step2CardACompleted = true
+                            step2ActiveCard = 1
+                        },
                         onBankNameChange = {
                             userEditedWallets = true
                             bankNameText = it
@@ -542,19 +647,53 @@ fun OnboardingWizardScreen(
                         }
                     )
 
-                    3 -> Step3LifestyleAndPots(
+                    3 -> Step3CategoriesAndPots(
                         profile = profile,
                         petsNoteText = petsNoteText,
                         customCategoriesText = customCategoriesText,
                         extraLifestyleNotesText = extraLifestyleNotesText,
-                        onTogglePartner = { profile = profile.copy(hasPartner = !profile.hasPartner) },
-                        onTogglePets = { profile = profile.copy(hasPets = !profile.hasPets) },
-                        onToggleSmokes = { profile = profile.copy(smokes = !profile.smokes) },
-                        onToggleCommute = { profile = profile.copy(hasCommute = !profile.hasCommute) },
-                        onToggleGym = { profile = profile.copy(hasGym = !profile.hasGym) },
-                        onToggleSubscriptions = { profile = profile.copy(hasSubscriptions = !profile.hasSubscriptions) },
-                        onToggleFamilySupport = { profile = profile.copy(hasFamilySupport = !profile.hasFamilySupport) },
-                        onToggleDebt = { profile = profile.copy(hasDebt = !profile.hasDebt) },
+                        activeCard = step3ActiveCard,
+                        cardACompleted = step3CardACompleted,
+                        onExpandCard = { idx ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step3ActiveCard = idx
+                        },
+                        onConfirmCategories = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step3CardACompleted = true
+                            step3ActiveCard = 1
+                        },
+                        onToggleCategory = { cat ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val updatedCats = profile.selectedCategories.toMutableSet()
+                            val added = updatedCats.add(cat)
+                            if (!added) {
+                                updatedCats.remove(cat)
+                            }
+                            val updatedFlex = profile.flexiblePotCategories.toMutableSet()
+                            if (cat.equals("Pets", ignoreCase = true)) {
+                                if (added) updatedFlex.add("Pets") else updatedFlex.remove("Pets")
+                            } else if (!added) {
+                                updatedFlex.removeAll { it.equals(cat, ignoreCase = true) }
+                            }
+                            profile = syncCategoryBooleans(
+                                profile.copy(
+                                    selectedCategories = updatedCats,
+                                    flexiblePotCategories = updatedFlex
+                                )
+                            )
+                        },
+                        onToggleFlexiblePot = { cat ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val updatedFlex = profile.flexiblePotCategories.toMutableSet()
+                            val existing = updatedFlex.firstOrNull { it.equals(cat, ignoreCase = true) }
+                            if (existing != null) {
+                                updatedFlex.remove(existing)
+                            } else {
+                                updatedFlex.add(cat)
+                            }
+                            profile = profile.copy(flexiblePotCategories = updatedFlex)
+                        },
                         onPetsNoteChange = {
                             petsNoteText = it
                             profile = profile.copy(petsNote = it)
@@ -579,6 +718,17 @@ fun OnboardingWizardScreen(
                         proteinText = proteinText,
                         preferredStoresText = preferredStoresText,
                         foodNotesText = foodNotesText,
+                        activeCard = step4ActiveCard,
+                        cardACompleted = step4CardACompleted,
+                        onExpandCard = { idx ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step4ActiveCard = idx
+                        },
+                        onConfirmEquipment = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            step4CardACompleted = true
+                            step4ActiveCard = 1
+                        },
                         onIncludeKitchenChange = { enabled ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             profile = profile.copy(includeKitchen = enabled)
@@ -635,6 +785,9 @@ fun OnboardingWizardScreen(
                     5 -> Step5AiBridge(
                         profile = profile,
                         promptCopied = promptCopied,
+                        phaseAExpanded = phaseAExpanded,
+                        phaseBExpanded = phaseBExpanded,
+                        copiedAgainPulse = copiedAgainPulse,
                         showPromptPreview = showPromptPreview,
                         showManualPaste = showManualPaste,
                         manualJsonText = manualJsonText,
@@ -643,7 +796,11 @@ fun OnboardingWizardScreen(
                         onCopyPrompt = { prompt ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             clipboardManager.setText(AnnotatedString(prompt))
+                            val wasCopied = promptCopied
                             promptCopied = true
+                            phaseAExpanded = false
+                            phaseBExpanded = true
+                            if (wasCopied) copiedAgainPulse = true
                             step5StatusMessage = null
                         },
                         onSharePrompt = { prompt ->
@@ -657,19 +814,26 @@ fun OnboardingWizardScreen(
                                 context.startActivity(
                                     Intent.createChooser(shareIntent, "Send Grove prompt to AI")
                                 )
+                                promptCopied = true
+                                phaseAExpanded = false
+                                phaseBExpanded = true
                             } catch (_: ActivityNotFoundException) {
                                 clipboardManager.setText(AnnotatedString(prompt))
                                 promptCopied = true
+                                phaseAExpanded = false
+                                phaseBExpanded = true
                                 step5StatusMessage = "No share target found — prompt copied to clipboard instead."
                             }
                         },
+                        onExpandPhaseA = { phaseAExpanded = true },
+                        onExpandPhaseB = { phaseBExpanded = true },
                         onTogglePromptPreview = { showPromptPreview = !showPromptPreview },
                         onPasteClipboard = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val clipText = clipboardManager.getText()?.text.orEmpty()
                             if (clipText.isBlank()) {
                                 showManualPaste = true
-                                step5StatusMessage = "Clipboard is empty — copy your AI's JSON response or paste it below."
+                                step5StatusMessage = "Clipboard is empty — paste your AI's JSON below."
                             } else {
                                 scope.launch {
                                     isParsingOrBuilding = true
@@ -710,14 +874,21 @@ fun OnboardingWizardScreen(
                                     activeParseResult = parsed
                                 }
                             }
-                        },
-                        onSkipAiSmartDefaults = { openSmartDefaultsPreview() }
+                        }
                     )
                 }
 
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showCountryPickerSheet) {
+        CountryPickerBottomSheet(
+            selectedCode = profile.countryCode,
+            onSelectCountry = ::selectCountry,
+            onDismiss = { showCountryPickerSheet = false }
+        )
     }
 
     val parseResult = activeParseResult
@@ -806,7 +977,7 @@ private fun WizardTopHeader(
     val stepTitle = when (currentStep) {
         1 -> "Where & Money"
         2 -> "Wallets & Vaults"
-        3 -> "Lifestyle & Pots"
+        3 -> "Categories & Pots"
         4 -> "Kitchen & Nutrition"
         else -> "AI Plan Bridge"
     }
@@ -854,6 +1025,7 @@ private fun WizardTopHeader(
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -861,6 +1033,7 @@ private fun WizardTopHeader(
                         style = MaterialTheme.typography.headlineSmall,
                         color = scheme.onSurface,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -875,6 +1048,8 @@ private fun WizardTopHeader(
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFeatureSettings = TabularFeatureSettings
                         ),
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -965,16 +1140,21 @@ private fun WizardBottomBar(
                             containerColor = scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurface
                         ),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                        modifier = Modifier.heightIn(min = 54.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                        modifier = Modifier.heightIn(min = 52.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Back", style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Back",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
@@ -987,15 +1167,32 @@ private fun WizardBottomBar(
                         modifier = Modifier.weight(1f)
                     )
                 } else {
-                    ExpressivePrimaryButton(
-                        text = if (isBusy) "Preparing..." else "Skip AI & Use Smart Defaults",
-                        icon = Icons.Rounded.Bolt,
+                    FilledTonalButton(
                         onClick = onSmartDefaults,
                         enabled = !isBusy,
-                        containerColor = scheme.secondaryContainer,
-                        contentColor = scheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isBusy) "Preparing..." else "Skip AI & Use Smart Defaults",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2
+                        )
+                    }
                 }
             }
         }
@@ -1003,10 +1200,259 @@ private fun WizardBottomBar(
 }
 
 // =============================================================================
-// Step 1 — Where & Money
+// Reusable Guided Accordion Card & Tight Toggle Pill
 // =============================================================================
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GuidedAccordionCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    completed: Boolean,
+    onExpand: () -> Unit,
+    confirmButtonLabel: String? = null,
+    onConfirm: (() -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = MaterialTheme.mizanColors
+
+    val containerColor = when {
+        expanded -> scheme.surfaceContainerLow
+        completed -> ext.incomeContainer.copy(alpha = 0.7f)
+        else -> scheme.surfaceContainerLow
+    }
+    val shape = if (expanded) RoundedCornerShape(28.dp) else RoundedCornerShape(20.dp)
+
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+    ) {
+        if (!expanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onExpand)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (completed) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = ext.income,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (completed) ext.onIncomeContainer else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (summary.isNotBlank()) {
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = TabularFeatureSettings
+                            ),
+                            color = if (completed) {
+                                ext.onIncomeContainer.copy(alpha = 0.85f)
+                            } else {
+                                scheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (completed) {
+                        scheme.surfaceContainerLowest.copy(alpha = 0.88f)
+                    } else {
+                        scheme.primaryContainer
+                    },
+                    contentColor = if (completed) scheme.onSurface else scheme.onPrimaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = if (completed) "Edit" else "Open",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primaryContainer,
+                        contentColor = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                content()
+
+                if (confirmButtonLabel != null && onConfirm != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        FilledTonalButton(
+                            onClick = onConfirm,
+                            enabled = confirmEnabled,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.primaryContainer,
+                                contentColor = scheme.onPrimaryContainer
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = confirmButtonLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactTogglePill(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    leadingIcon: ImageVector? = null,
+    selectedContainerColor: Color? = null,
+    selectedContentColor: Color? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            selected && selectedContainerColor != null -> selectedContainerColor
+            selected -> scheme.primaryContainer
+            else -> scheme.surfaceContainerLowest
+        },
+        label = "compactPillBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected && selectedContentColor != null -> selectedContentColor
+            selected -> scheme.onPrimaryContainer
+            else -> scheme.onSurface
+        },
+        label = "compactPillFg"
+    )
+    val borderStroke = if (selected) {
+        BorderStroke(1.dp, (selectedContentColor ?: scheme.primary).copy(alpha = 0.25f))
+    } else {
+        BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f))
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = borderStroke,
+        modifier = Modifier.heightIn(min = 38.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val icon = when {
+                selected -> Icons.Rounded.Check
+                leadingIcon != null -> leadingIcon
+                else -> null
+            }
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+// =============================================================================
+// Step 1 — Where & Money + Searchable Country Picker Sheet
+// =============================================================================
+
 @Composable
 private fun Step1WhereAndMoney(
     profile: OnboardingProfile,
@@ -1016,7 +1462,12 @@ private fun Step1WhereAndMoney(
     incomeText: String,
     rentText: String,
     savingsText: String,
-    onSelectCountry: (CountryProfile) -> Unit,
+    activeCard: Int,
+    cardACompleted: Boolean,
+    cardBCompleted: Boolean,
+    onOpenCountryPicker: () -> Unit,
+    onExpandCard: (Int) -> Unit,
+    onConfirmRegion: () -> Unit,
     onCityChange: (String) -> Unit,
     onCurrencyCodeChange: (String) -> Unit,
     onCurrencySymbolChange: (String) -> Unit,
@@ -1031,33 +1482,108 @@ private fun Step1WhereAndMoney(
         PlanImportEngine.computeWeeklyTransferDays(profile.monthStartDay)
     }
 
-    WizardSectionCard(
+    val hasSelectedCountry = profile.countryCode.isNotBlank()
+    val selectedPreset = remember(profile.countryCode) {
+        CountryProfiles.byCode(profile.countryCode)
+    }
+
+    val countrySelectorText = if (hasSelectedCountry) {
+        val codeDisplay = currencyCodeText.trim().ifBlank { selectedPreset.currencyCode }
+        val symDisplay = currencySymbolText.trim().ifBlank { selectedPreset.currencySymbol }
+        if (symDisplay.equals(codeDisplay, ignoreCase = true)) {
+            "${selectedPreset.flagEmoji} ${selectedPreset.name} · $codeDisplay"
+        } else {
+            "${selectedPreset.flagEmoji} ${selectedPreset.name} · $codeDisplay ($symDisplay)"
+        }
+    } else {
+        "Select your country"
+    }
+
+    val cardASummary = buildString {
+        if (hasSelectedCountry) {
+            append("${selectedPreset.flagEmoji} ${selectedPreset.name}")
+        } else {
+            append("🌍 Custom")
+        }
+        val cleanCity = cityText.trim()
+        if (cleanCity.isNotEmpty()) append(" · $cleanCity")
+        val codeDisplay = currencyCodeText.trim().ifBlank { "USD" }
+        append(" · $codeDisplay")
+    }
+
+    val cardBSummary = if (profile.monthlyIncome > 0.0) {
+        buildString {
+            append("${formatMoney(profile.monthlyIncome, profile.currencyCode, profile.currencySymbol)}/mo")
+            append(" · Day ${profile.monthStartDay}")
+            if (profile.rentAmount > 0.0) {
+                append(" · Rent ${formatMoney(profile.rentAmount, profile.currencyCode, profile.currencySymbol)}")
+            }
+        }
+    } else {
+        "Tap to set income & goals"
+    }
+
+    GuidedAccordionCard(
         icon = Icons.Rounded.Public,
         title = "Country & Currency",
-        subtitle = "Pick your region to prefill local stores, wallets, and currency."
+        summary = cardASummary,
+        expanded = activeCard == 0,
+        completed = cardACompleted,
+        onExpand = { onExpandCard(0) },
+        confirmButtonLabel = "Confirm Region",
+        onConfirm = onConfirmRegion,
+        confirmEnabled = currencyCodeText.isNotBlank() && currencySymbolText.isNotBlank()
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Country selector row
+        Surface(
+            onClick = onOpenCountryPicker,
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerLowest,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (hasSelectedCountry) {
+                    scheme.primary.copy(alpha = 0.35f)
+                } else {
+                    scheme.outlineVariant.copy(alpha = 0.6f)
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            CountryProfiles.all.forEach { country ->
-                val selected = profile.countryCode.equals(country.code, ignoreCase = true)
-                TactileFilterChip(
-                    selected = selected,
-                    label = "${country.flagEmoji} ${country.name}",
-                    onClick = { onSelectCountry(country) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Country",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = countrySelectorText,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (hasSelectedCountry) scheme.onSurface else scheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = "Choose country",
+                    tint = scheme.onSurfaceVariant
                 )
             }
         }
-
-        Spacer(Modifier.height(4.dp))
 
         MizanTonalTextField(
             value = cityText,
             onValueChange = onCityChange,
             label = "City",
-            placeholder = "e.g. London, Cairo, Austin",
+            placeholder = "e.g. London, Austin, Cairo",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
         )
 
@@ -1083,10 +1609,13 @@ private fun Step1WhereAndMoney(
         }
     }
 
-    WizardSectionCard(
+    GuidedAccordionCard(
         icon = Icons.Rounded.Payments,
         title = "Income, Payday & Fixed Goals",
-        subtitle = "Used to size your payday spaces and 4 weekly card refills."
+        summary = cardBSummary,
+        expanded = activeCard == 1,
+        completed = cardBCompleted,
+        onExpand = { onExpandCard(1) }
     ) {
         MizanTonalTextField(
             value = incomeText,
@@ -1096,7 +1625,6 @@ private fun Step1WhereAndMoney(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
 
-        // Payday / Cycle Start Day stepper
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerLowest,
@@ -1113,20 +1641,22 @@ private fun Step1WhereAndMoney(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Payday / Cycle Start Day",
+                            text = "Payday",
                             style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onSurface
+                            color = scheme.onSurface,
+                            maxLines = 1
                         )
                         Text(
-                            text = "Day 1 to 28 of each month",
+                            text = "Day 1–28",
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         ExpressiveCircleIconButton(
                             icon = Icons.Rounded.Remove,
@@ -1143,7 +1673,9 @@ private fun Step1WhereAndMoney(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFeatureSettings = TabularFeatureSettings
                                 ),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                         ExpressiveCircleIconButton(
@@ -1160,11 +1692,13 @@ private fun Step1WhereAndMoney(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Weekly card transfer days: $transferDays",
+                        text = "Weekly refill days: $transferDays",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = TabularFeatureSettings
                         ),
                         color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
@@ -1178,7 +1712,7 @@ private fun Step1WhereAndMoney(
             MizanTonalTextField(
                 value = rentText,
                 onValueChange = onRentChange,
-                label = "Monthly Rent / Housing",
+                label = "Monthly Rent",
                 placeholder = "0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -1186,7 +1720,7 @@ private fun Step1WhereAndMoney(
             MizanTonalTextField(
                 value = savingsText,
                 onValueChange = onSavingsChange,
-                label = "Monthly Savings Goal",
+                label = "Savings Goal",
                 placeholder = "0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
@@ -1205,9 +1739,9 @@ private fun Step1WhereAndMoney(
             ) {
                 Text(
                     text = if (overCommitted) {
-                        "Rent + Savings exceed income by ${formatMoney(abs(remaining), profile.currencyCode, profile.currencySymbol)}"
+                        "Over income by ${formatMoney(abs(remaining), profile.currencyCode, profile.currencySymbol)}"
                     } else {
-                        "Remaining for bills, weekly spending & pots: ${formatMoney(remaining, profile.currencyCode, profile.currencySymbol)}"
+                        "Remaining spendable: ${formatMoney(remaining, profile.currencyCode, profile.currencySymbol)}"
                     },
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFeatureSettings = TabularFeatureSettings
@@ -1219,17 +1753,199 @@ private fun Step1WhereAndMoney(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountryPickerBottomSheet(
+    selectedCode: String,
+    onSelectCountry: (CountryProfile) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredCountries = remember(searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            CountryProfiles.all
+        } else {
+            CountryProfiles.all.filter { c ->
+                c.name.lowercase().contains(q) ||
+                    c.code.lowercase().contains(q) ||
+                    c.currencyCode.lowercase().contains(q) ||
+                    c.defaultCity.lowercase().contains(q) ||
+                    c.defaultWeeklyCardName.lowercase().contains(q)
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = scheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Select Country",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = scheme.onSurface
+                )
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close",
+                    onClick = onDismiss
+                )
+            }
+
+            MizanTonalTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = "Search country or currency",
+                placeholder = "e.g. UK, USD, Berlin, Cairo",
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+            )
+
+            if (filteredCountries.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = scheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "No matching country",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface
+                        )
+                        FilledTonalButton(
+                            onClick = { onSelectCountry(CountryProfiles.byCode("CUSTOM")) },
+                            shape = CircleShape
+                        ) {
+                            Text("Use Other Country")
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(
+                        items = filteredCountries,
+                        key = { _, item -> item.code }
+                    ) { index, country ->
+                        val isSelected = selectedCode.equals(country.code, ignoreCase = true)
+                        val currencyTag = if (country.currencySymbol.equals(country.currencyCode, ignoreCase = true)) {
+                            country.currencyCode
+                        } else {
+                            "${country.currencyCode} (${country.currencySymbol})"
+                        }
+                        Surface(
+                            onClick = { onSelectCountry(country) },
+                            shape = segmentedItemShape(index, filteredCountries.size),
+                            color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerLowest,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = country.flagEmoji,
+                                    fontSize = 20.sp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = country.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${country.defaultBankName} · ${country.defaultWeeklyCardName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) {
+                                            scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        } else {
+                                            scheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) {
+                                        scheme.surfaceContainerLowest.copy(alpha = 0.85f)
+                                    } else {
+                                        scheme.surfaceContainerHigh
+                                    }
+                                ) {
+                                    Text(
+                                        text = currencyTag,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFeatureSettings = TabularFeatureSettings
+                                        ),
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = scheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // =============================================================================
-// Step 2 — Wallets & Vaults
+// Step 2 — Wallets & Vaults (100% Universal)
 // =============================================================================
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Step2WalletsAndVaults(
     profile: OnboardingProfile,
     bankNameText: String,
     weeklyCardNameText: String,
     vaultsLabelText: String,
+    activeCard: Int,
+    cardACompleted: Boolean,
+    onExpandCard: (Int) -> Unit,
+    onConfirmWallets: () -> Unit,
     onBankNameChange: (String) -> Unit,
     onWeeklyCardNameChange: (String) -> Unit,
     onVaultsLabelChange: (String) -> Unit,
@@ -1237,74 +1953,52 @@ private fun Step2WalletsAndVaults(
 ) {
     val scheme = MaterialTheme.colorScheme
     val preset = CountryProfiles.byCode(profile.countryCode)
-    val bankDisplay = bankNameText.trim().ifBlank { preset.defaultBankName }
-    val cardDisplay = weeklyCardNameText.trim().ifBlank { preset.defaultWeeklyCardName }
-    val vaultsDisplay = vaultsLabelText.trim().ifBlank { preset.defaultVaultsLabel }
+    val defaultBankPlaceholder = if (profile.countryCode.isBlank()) "Main Bank" else preset.defaultBankName
+    val defaultCardPlaceholder = if (profile.countryCode.isBlank()) "Spending Card" else preset.defaultWeeklyCardName
+    val defaultVaultPlaceholder = if (profile.countryCode.isBlank()) "Savings Vaults" else preset.defaultVaultsLabel
+
+    val bankDisplay = bankNameText.trim().ifBlank { defaultBankPlaceholder }
+    val cardDisplay = weeklyCardNameText.trim().ifBlank { defaultCardPlaceholder }
+    val vaultsDisplay = vaultsLabelText.trim().ifBlank { defaultVaultPlaceholder }
     val singularVault = PlanImportEngine.singularVaultWord(vaultsDisplay)
 
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.primaryContainer.copy(alpha = 0.55f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ExpressiveShapeBadge(
-                polygon = MaterialShapes.PuffyDiamond,
-                containerColor = scheme.primary,
-                size = 48.dp
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AccountBalanceWallet,
-                    contentDescription = null,
-                    tint = scheme.onPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Grove's 3-Pocket Flow",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface
-                )
-                Text(
-                    text = "Payday lands in $bankDisplay for bills, weekly spending refills $cardDisplay, and rent & savings lock inside $vaultsDisplay.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
+    val cardASummary = buildString {
+        append("$bankDisplay · $cardDisplay · $vaultsDisplay")
+        if (profile.includeCash) append(" + Cash")
     }
 
-    WizardSectionCard(
-        icon = Icons.Rounded.CreditCard,
-        title = "Name Your Wallets",
-        subtitle = "Match the real bank accounts, cards, and saving spaces you use."
+    GuidedAccordionCard(
+        icon = Icons.Rounded.AccountBalanceWallet,
+        title = "Your Accounts & Vaults",
+        summary = cardASummary,
+        expanded = activeCard == 0,
+        completed = cardACompleted,
+        onExpand = { onExpandCard(0) },
+        confirmButtonLabel = "Confirm Wallets",
+        onConfirm = onConfirmWallets,
+        confirmEnabled = bankNameText.isNotBlank() && weeklyCardNameText.isNotBlank() && vaultsLabelText.isNotBlank()
     ) {
         MizanTonalTextField(
             value = bankNameText,
             onValueChange = onBankNameChange,
-            label = "Main Bank Name",
-            placeholder = "e.g. ${preset.defaultBankName}",
+            label = "Main Bank",
+            placeholder = "e.g. $defaultBankPlaceholder",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
         )
 
         MizanTonalTextField(
             value = weeklyCardNameText,
             onValueChange = onWeeklyCardNameChange,
-            label = "Weekly Spending Card Name",
-            placeholder = "e.g. ${preset.defaultWeeklyCardName}",
+            label = "Daily / Weekly Card",
+            placeholder = "e.g. $defaultCardPlaceholder",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
         )
 
         MizanTonalTextField(
             value = vaultsLabelText,
             onValueChange = onVaultsLabelChange,
-            label = "Vaults / Spaces Label",
-            placeholder = "e.g. ${preset.defaultVaultsLabel}",
+            label = "Vaults Label",
+            placeholder = "e.g. $defaultVaultPlaceholder",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
         )
 
@@ -1319,7 +2013,7 @@ private fun Step2WalletsAndVaults(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1327,20 +2021,15 @@ private fun Step2WalletsAndVaults(
                     imageVector = Icons.Rounded.Payments,
                     contentDescription = null,
                     tint = scheme.tertiary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Track Cash Wallet",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Include a Cash pocket for physical notes and coins.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Track Cash",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
+                )
                 Switch(
                     checked = profile.includeCash,
                     onCheckedChange = onIncludeCashChange
@@ -1349,11 +2038,13 @@ private fun Step2WalletsAndVaults(
         }
     }
 
-    // Live mini visual preview of wallet strip + vaults
-    WizardSectionCard(
+    GuidedAccordionCard(
         icon = Icons.Rounded.Savings,
-        title = "Live Wallet Preview",
-        subtitle = "How your accounts and $vaultsDisplay will appear on Home."
+        title = "Live Preview",
+        summary = "${if (profile.includeCash) 3 else 2} wallets · $vaultsDisplay",
+        expanded = activeCard == 1,
+        completed = activeCard == 1,
+        onExpand = { onExpandCard(1) }
     ) {
         Row(
             modifier = Modifier
@@ -1462,7 +2153,8 @@ private fun WalletPreviewChip(
                 Text(
                     text = role,
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.78f)
+                    color = contentColor.copy(alpha = 0.78f),
+                    maxLines = 1
                 )
             }
         }
@@ -1505,142 +2197,177 @@ private fun VaultPreviewPill(
 }
 
 // =============================================================================
-// Step 3 — Lifestyle & Flexible Pots
+// Step 3 — Categories & Flexible Pots (19 Choices + Tight Pills)
 // =============================================================================
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Step3LifestyleAndPots(
+private fun Step3CategoriesAndPots(
     profile: OnboardingProfile,
     petsNoteText: String,
     customCategoriesText: String,
     extraLifestyleNotesText: String,
-    onTogglePartner: () -> Unit,
-    onTogglePets: () -> Unit,
-    onToggleSmokes: () -> Unit,
-    onToggleCommute: () -> Unit,
-    onToggleGym: () -> Unit,
-    onToggleSubscriptions: () -> Unit,
-    onToggleFamilySupport: () -> Unit,
-    onToggleDebt: () -> Unit,
+    activeCard: Int,
+    cardACompleted: Boolean,
+    onExpandCard: (Int) -> Unit,
+    onConfirmCategories: () -> Unit,
+    onToggleCategory: (String) -> Unit,
+    onToggleFlexiblePot: (String) -> Unit,
     onPetsNoteChange: (String) -> Unit,
     onCustomCategoriesChange: (String) -> Unit,
     onExtraNotesChange: (String) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val selectedCount = profile.selectedCategories.size
+    val cardASummary = "$selectedCount categories selected"
 
-    WizardSectionCard(
-        icon = Icons.Rounded.Tune,
-        title = "Your Real-Life Categories",
-        subtitle = "Tap everything that applies so your budget matches how you actually live."
-    ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TactileFilterChip(
-                selected = profile.hasPartner,
-                label = "Partner / Dates",
-                onClick = onTogglePartner
-            )
-            TactileFilterChip(
-                selected = profile.hasPets,
-                label = "Pets (Pay-as-you-go pot)",
-                leadingIcon = Icons.Rounded.Pets,
-                onClick = onTogglePets
-            )
-            TactileFilterChip(
-                selected = profile.smokes,
-                label = "Smoking / Vaping",
-                onClick = onToggleSmokes
-            )
-            TactileFilterChip(
-                selected = profile.hasCommute,
-                label = "Commute / Transport",
-                onClick = onToggleCommute
-            )
-            TactileFilterChip(
-                selected = profile.hasGym,
-                label = "Gym & Fitness",
-                onClick = onToggleGym
-            )
-            TactileFilterChip(
-                selected = profile.hasSubscriptions,
-                label = "Subscriptions",
-                onClick = onToggleSubscriptions
-            )
-            TactileFilterChip(
-                selected = profile.hasFamilySupport,
-                label = "Family Support",
-                onClick = onToggleFamilySupport
-            )
-            TactileFilterChip(
-                selected = profile.hasDebt,
-                label = "Debt / Loans",
-                onClick = onToggleDebt
-            )
-        }
+    val nonEssentialCandidates = remember(profile.selectedCategories, profile.customCategories) {
+        val essentialLower = ESSENTIAL_CATEGORIES.map { it.lowercase() }.toSet()
+        (profile.selectedCategories.filter { it.lowercase() !in essentialLower } + profile.customCategories)
+            .distinctBy { it.lowercase() }
+    }
 
-        AnimatedVisibility(visible = profile.hasPets) {
-            Column(modifier = Modifier.padding(top = 6.dp)) {
-                MizanTonalTextField(
-                    value = petsNoteText,
-                    onValueChange = onPetsNoteChange,
-                    label = "Pets note",
-                    placeholder = "e.g. 1 cat, homemade chicken food + litter"
-                )
-            }
+    val cardBSummary = buildString {
+        val flexCount = profile.flexiblePotCategories.size
+        append(if (flexCount == 0) "No flexible pots" else "$flexCount flexible pot${if (flexCount == 1) "" else "s"}")
+        if (profile.customCategories.isNotEmpty()) {
+            append(" · ${profile.customCategories.size} custom")
         }
     }
 
-    WizardSectionCard(
-        icon = Icons.Rounded.AutoAwesome,
-        title = "Extra Pots & Notes",
-        subtitle = "Add any custom envelopes or habits you want factored into your plan."
+    GuidedAccordionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Pick Your Spending Categories",
+        summary = cardASummary,
+        expanded = activeCard == 0,
+        completed = cardACompleted,
+        onExpand = { onExpandCard(0) },
+        confirmButtonLabel = "Confirm Categories",
+        onConfirm = onConfirmCategories
     ) {
-        MizanTonalTextField(
-            value = customCategoriesText,
-            onValueChange = onCustomCategoriesChange,
-            label = "Extra custom categories (comma-separated)",
-            placeholder = "e.g. Coffee, Books, Skincare",
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+        CategoryGroupSection(
+            label = "Essentials",
+            categories = ESSENTIAL_CATEGORIES,
+            selectedCategories = profile.selectedCategories,
+            onToggle = onToggleCategory
         )
 
-        if (profile.customCategories.isNotEmpty()) {
+        CategoryGroupSection(
+            label = "Everyday & Fun",
+            categories = EVERYDAY_FUN_CATEGORIES,
+            selectedCategories = profile.selectedCategories,
+            onToggle = onToggleCategory
+        )
+
+        CategoryGroupSection(
+            label = "Life & Pay-As-You-Go",
+            categories = LIFE_PAYGO_CATEGORIES,
+            selectedCategories = profile.selectedCategories,
+            onToggle = onToggleCategory
+        )
+
+        AnimatedVisibility(visible = profile.hasPets) {
+            MizanTonalTextField(
+                value = petsNoteText,
+                onValueChange = onPetsNoteChange,
+                label = "Pets note",
+                placeholder = "e.g. 1 cat, homemade food"
+            )
+        }
+    }
+
+    GuidedAccordionCard(
+        icon = Icons.Rounded.AutoAwesome,
+        title = "Flexible Pots & Custom Additions",
+        summary = cardBSummary,
+        expanded = activeCard == 1,
+        completed = activeCard == 1,
+        onExpand = { onExpandCard(1) }
+    ) {
+        Text(
+            text = "Pay-as-you-go Flexible Pots",
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSurfaceVariant
+        )
+
+        if (nonEssentialCandidates.isEmpty()) {
+            Text(
+                text = "Select non-essential categories above to mark them as pay-as-you-go pots.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
+            )
+        } else {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                profile.customCategories.forEach { cat ->
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.secondaryContainer,
-                        contentColor = scheme.onSecondaryContainer
-                    ) {
-                        Text(
-                            text = cat,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
+                nonEssentialCandidates.forEach { cat ->
+                    val isFlex = profile.flexiblePotCategories.any { it.equals(cat, ignoreCase = true) }
+                    CompactTogglePill(
+                        selected = isFlex,
+                        label = cat,
+                        leadingIcon = if (cat.equals("Pets", ignoreCase = true)) Icons.Rounded.Pets else null,
+                        selectedContainerColor = scheme.tertiaryContainer,
+                        selectedContentColor = scheme.onTertiaryContainer,
+                        onClick = { onToggleFlexiblePot(cat) }
+                    )
                 }
             }
         }
 
         MizanTonalTextField(
+            value = customCategoriesText,
+            onValueChange = onCustomCategoriesChange,
+            label = "Custom categories (comma-separated)",
+            placeholder = "e.g. Books, Travel, Skincare",
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+        )
+
+        MizanTonalTextField(
             value = extraLifestyleNotesText,
             onValueChange = onExtraNotesChange,
-            label = "Anything else about your spending?",
-            placeholder = "e.g. Eat out Fridays, split utilities with a roommate",
+            label = "Extra notes",
+            placeholder = "e.g. Eat out Fridays, split bills with roommate",
             singleLine = false
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryGroupSection(
+    label: String,
+    categories: List<String>,
+    selectedCategories: Set<String>,
+    onToggle: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { cat ->
+                val isSelected = selectedCategories.any { it.equals(cat, ignoreCase = true) }
+                CompactTogglePill(
+                    selected = isSelected,
+                    label = cat,
+                    leadingIcon = if (cat.equals("Pets", ignoreCase = true)) Icons.Rounded.Pets else null,
+                    onClick = { onToggle(cat) }
+                )
+            }
+        }
+    }
+}
+
 // =============================================================================
-// Step 4 — Kitchen, Appliances & Nutrition
+// Step 4 — Kitchen & Nutrition (Tight Pills + Zero Filler Text)
 // =============================================================================
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -1651,6 +2378,10 @@ private fun Step4KitchenAndNutrition(
     proteinText: String,
     preferredStoresText: String,
     foodNotesText: String,
+    activeCard: Int,
+    cardACompleted: Boolean,
+    onExpandCard: (Int) -> Unit,
+    onConfirmEquipment: () -> Unit,
     onIncludeKitchenChange: (Boolean) -> Unit,
     onToggleAppliance: (String) -> Unit,
     onMealsPerDayChange: (Int) -> Unit,
@@ -1665,44 +2396,40 @@ private fun Step4KitchenAndNutrition(
     val preset = CountryProfiles.byCode(profile.countryCode)
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = scheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable { onIncludeKitchenChange(!profile.includeKitchen) }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ExpressiveShapeBadge(
                 polygon = MaterialShapes.Sunny,
                 containerColor = if (profile.includeKitchen) scheme.tertiaryContainer else scheme.surfaceContainerHigh,
-                size = 46.dp
+                size = 42.dp
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Restaurant,
                     contentDescription = null,
                     tint = if (profile.includeKitchen) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Include Meal Planning & Groceries",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface
-                )
-                Text(
-                    text = "Turn off if you only want wallets & budgeting right now.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Meal Planning & Groceries",
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Switch(
                 checked = profile.includeKitchen,
                 onCheckedChange = onIncludeKitchenChange
@@ -1711,12 +2438,38 @@ private fun Step4KitchenAndNutrition(
     }
 
     AnimatedVisibility(visible = profile.includeKitchen) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            WizardSectionCard(
+        val cardASummary = buildString {
+            append("${profile.appliances.size} appliance${if (profile.appliances.size == 1) "" else "s"}")
+            if (profile.dietTags.isNotEmpty()) {
+                append(" · ${profile.dietTags.joinToString(", ")}")
+            }
+        }
+        val cardBSummary = buildString {
+            append("${if (profile.mealsPerDay <= 2) 2 else 3} Meals/day")
+            if (profile.dailyCalorieTarget > 0) {
+                append(" · ${profile.dailyCalorieTarget} kcal")
+            }
+            if (profile.dailyProteinTarget > 0) {
+                append(" · ${profile.dailyProteinTarget}g P")
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GuidedAccordionCard(
                 icon = Icons.Rounded.Kitchen,
-                title = "Kitchen Appliances",
-                subtitle = "Recipes will only use the equipment you have."
+                title = "Appliances & Diet",
+                summary = cardASummary,
+                expanded = activeCard == 0,
+                completed = cardACompleted,
+                onExpand = { onExpandCard(0) },
+                confirmButtonLabel = "Confirm Equipment",
+                onConfirm = onConfirmEquipment
             ) {
+                Text(
+                    text = "Appliances",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant
+                )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1724,37 +2477,48 @@ private fun Step4KitchenAndNutrition(
                 ) {
                     APPLIANCE_OPTIONS.forEach { appliance ->
                         val selected = profile.appliances.any { it.equals(appliance, ignoreCase = true) }
-                        TactileFilterChip(
+                        CompactTogglePill(
                             selected = selected,
                             label = appliance,
                             onClick = { onToggleAppliance(appliance) }
                         )
                     }
                 }
-            }
 
-            WizardSectionCard(
-                icon = Icons.Rounded.MenuBook,
-                title = "Meals & Daily Targets",
-                subtitle = "Set meal cadence and optional calorie / protein goals."
-            ) {
                 Text(
-                    text = "Meals per day",
+                    text = "Diet",
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant
                 )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DIET_TAG_OPTIONS.forEach { tag ->
+                        val selected = profile.dietTags.any { it.equals(tag, ignoreCase = true) }
+                        CompactTogglePill(
+                            selected = selected,
+                            label = tag,
+                            onClick = { onToggleDietTag(tag) }
+                        )
+                    }
+                }
+            }
 
+            GuidedAccordionCard(
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                title = "Daily Targets & Stores",
+                summary = cardBSummary,
+                expanded = activeCard == 1,
+                completed = activeCard == 1,
+                onExpand = { onExpandCard(1) }
+            ) {
                 ExpressiveConnectedButtonGroup(
                     items = listOf(2, 3),
                     selected = if (profile.mealsPerDay <= 2) 2 else 3,
                     onSelect = onMealsPerDayChange,
                     labelOf = { count -> "$count Meals" }
-                )
-
-                Text(
-                    text = "Quick nutrition presets",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant
                 )
 
                 FlowRow(
@@ -1765,7 +2529,7 @@ private fun Step4KitchenAndNutrition(
                     NUTRITION_PRESETS.forEach { item ->
                         val selected = profile.dailyCalorieTarget == item.calories &&
                             profile.dailyProteinTarget == item.protein
-                        TactileFilterChip(
+                        CompactTogglePill(
                             selected = selected,
                             label = item.label,
                             onClick = { onSelectNutritionPreset(item) }
@@ -1780,46 +2544,25 @@ private fun Step4KitchenAndNutrition(
                     MizanTonalTextField(
                         value = caloriesText,
                         onValueChange = onCaloriesChange,
-                        label = "Daily Calories (kcal)",
-                        placeholder = "Optional",
+                        label = "Daily Calories",
+                        placeholder = "kcal",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
                     MizanTonalTextField(
                         value = proteinText,
                         onValueChange = onProteinChange,
-                        label = "Daily Protein (g)",
-                        placeholder = "Optional",
+                        label = "Daily Protein",
+                        placeholder = "grams",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-
-            WizardSectionCard(
-                icon = Icons.Rounded.ShoppingBasket,
-                title = "Diet, Allergies & Supermarkets",
-                subtitle = "Keep recipes aligned with your local stores and dietary rules."
-            ) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DIET_TAG_OPTIONS.forEach { tag ->
-                        val selected = profile.dietTags.any { it.equals(tag, ignoreCase = true) }
-                        TactileFilterChip(
-                            selected = selected,
-                            label = tag,
-                            onClick = { onToggleDietTag(tag) }
-                        )
-                    }
                 }
 
                 MizanTonalTextField(
                     value = preferredStoresText,
                     onValueChange = onPreferredStoresChange,
-                    label = "Preferred Supermarkets / Markets",
+                    label = "Preferred Stores",
                     placeholder = "e.g. ${preset.sampleStores.joinToString(", ")}",
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
                 )
@@ -1827,8 +2570,8 @@ private fun Step4KitchenAndNutrition(
                 MizanTonalTextField(
                     value = foodNotesText,
                     onValueChange = onFoodNotesChange,
-                    label = "Food preferences or dislikes (optional)",
-                    placeholder = "e.g. No seafood, quick 15-min lunches, extra spicy",
+                    label = "Food notes (optional)",
+                    placeholder = "e.g. No seafood, 15-min lunches",
                     singleLine = false
                 )
             }
@@ -1837,14 +2580,16 @@ private fun Step4KitchenAndNutrition(
 }
 
 // =============================================================================
-// Step 5 — AI Bridge (Bring Your Own AI)
+// Step 5 — Guided 2-Phase AI Bridge
 // =============================================================================
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Step5AiBridge(
     profile: OnboardingProfile,
     promptCopied: Boolean,
+    phaseAExpanded: Boolean,
+    phaseBExpanded: Boolean,
+    copiedAgainPulse: Boolean,
     showPromptPreview: Boolean,
     showManualPaste: Boolean,
     manualJsonText: String,
@@ -1852,43 +2597,47 @@ private fun Step5AiBridge(
     isBusy: Boolean,
     onCopyPrompt: (String) -> Unit,
     onSharePrompt: (String) -> Unit,
+    onExpandPhaseA: () -> Unit,
+    onExpandPhaseB: () -> Unit,
     onTogglePromptPreview: () -> Unit,
     onPasteClipboard: () -> Unit,
     onPickJsonFile: () -> Unit,
     onToggleManualPaste: () -> Unit,
     onManualJsonChange: (String) -> Unit,
-    onValidateManualJson: () -> Unit,
-    onSkipAiSmartDefaults: () -> Unit
+    onValidateManualJson: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val ext = MaterialTheme.mizanColors
     val preset = CountryProfiles.byCode(profile.countryCode)
     val generatedPrompt = remember(profile) { AiPromptBuilder.buildGenerationPrompt(profile) }
-    val displayCity = profile.city.trim().ifBlank { preset.defaultCity.ifBlank { profile.countryName } }
+    val displayLocation = profile.city.trim()
+        .ifBlank { profile.countryName.ifBlank { preset.defaultCity.ifBlank { "Custom" } } }
+    val flagText = if (profile.countryCode.isNotBlank()) preset.flagEmoji else "🌍"
     val kitchenPill = if (profile.includeKitchen) {
         profile.appliances.take(2).joinToString(" + ").ifBlank { "Kitchen On" }
     } else {
         "Budget-Only"
     }
-    val summaryLine = "${preset.flagEmoji} $displayCity · " +
+    val summaryLine = "$flagText $displayLocation · " +
         "${formatMoney(profile.monthlyIncome, profile.currencyCode, profile.currencySymbol)}/mo · " +
         "${profile.vaultsLabel.ifBlank { preset.defaultVaultsLabel }} · $kitchenPill"
 
-    // Profile summary pill
+    // Clean compact profile summary strip
     Surface(
         shape = CircleShape,
-        color = scheme.primaryContainer.copy(alpha = 0.65f),
+        color = scheme.primaryContainer.copy(alpha = 0.6f),
         contentColor = scheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = summaryLine,
@@ -1901,46 +2650,77 @@ private fun Step5AiBridge(
         }
     }
 
-    // Step A Card — Generate & Copy Prompt
+    // Phase A Card — 1. Copy Detailed AI Prompt (auto-folds into green strip once copied/shared)
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        shape = if (promptCopied && !phaseAExpanded) RoundedCornerShape(20.dp) else RoundedCornerShape(28.dp),
+        color = if (promptCopied && !phaseAExpanded) ext.incomeContainer.copy(alpha = 0.7f) else scheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        if (promptCopied && !phaseAExpanded) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onExpandPhaseA)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                StepBadge("A", scheme.primary, scheme.onPrimary)
-                Column(modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = ext.income,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = if (copiedAgainPulse) "Copied again" else "Detailed AI prompt copied",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ext.onIncomeContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = { onCopyPrompt(generatedPrompt) },
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerLowest.copy(alpha = 0.9f),
+                    contentColor = scheme.onSurface
+                ) {
                     Text(
-                        text = "Send Prompt to Your AI",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Works with ChatGPT, Gemini, Claude, or any model you use.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                        text = "Copy again",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        } else {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StepBadge("1", scheme.primary, scheme.onPrimary)
+                    Text(
+                        text = "1. Copy Detailed AI Prompt",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 ExpressivePrimaryButton(
-                    text = if (promptCopied) "Copied \u2713" else "Copy AI Prompt",
-                    icon = if (promptCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    text = "Copy Detailed AI Prompt",
+                    icon = Icons.Rounded.ContentCopy,
                     onClick = { onCopyPrompt(generatedPrompt) },
-                    containerColor = if (promptCopied) MaterialTheme.mizanColors.income else scheme.primary,
-                    contentColor = scheme.onPrimary,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 FilledTonalButton(
@@ -1950,103 +2730,134 @@ private fun Step5AiBridge(
                         containerColor = scheme.secondaryContainer,
                         contentColor = scheme.onSecondaryContainer
                     ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier.heightIn(min = 54.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Share", style = MaterialTheme.typography.labelLarge)
                 }
-            }
 
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onTogglePromptPreview)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = if (showPromptPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = if (showPromptPreview) "Hide prompt preview" else "Preview prompt",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.primary
-                )
-            }
-
-            AnimatedVisibility(visible = showPromptPreview) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = scheme.surfaceContainerLowest,
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onTogglePromptPreview)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = generatedPrompt,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        ),
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp)
+                    Icon(
+                        imageVector = if (showPromptPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Text(
+                        text = if (showPromptPreview) "Hide prompt" else "View prompt",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary
+                    )
+                }
+
+                AnimatedVisibility(visible = showPromptPreview) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = scheme.surfaceContainerLowest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                    ) {
+                        Text(
+                            text = generatedPrompt,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
                 }
             }
         }
     }
 
-    // Step B Card — Import AI Response
+    // Phase B Card — 2. Import AI JSON (grove-plan-v1)
+    val phaseBHighlighted = promptCopied && phaseBExpanded
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = if (phaseBExpanded) RoundedCornerShape(28.dp) else RoundedCornerShape(20.dp),
         color = scheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        border = if (phaseBHighlighted) BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.55f)) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        if (!phaseBExpanded) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onExpandPhaseB)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                StepBadge("B", scheme.secondary, scheme.onSecondary)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Import AI Response (grove-plan-v1)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Copy the JSON your AI replied with, or pick a saved .json file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
+                StepBadge("2", scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
+                Text(
+                    text = "2. Import AI JSON (grove-plan-v1)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh,
+                    contentColor = scheme.onSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("Open", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(15.dp))
+                    }
                 }
             }
-
-            ExpressivePrimaryButton(
-                text = "Paste JSON from Clipboard",
-                icon = Icons.Rounded.ContentPaste,
-                onClick = onPasteClipboard,
-                enabled = !isBusy,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+        } else {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StepBadge("2", scheme.primary, scheme.onPrimary)
+                    Text(
+                        text = "2. Import AI JSON (grove-plan-v1)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                ExpressivePrimaryButton(
+                    text = "Paste JSON from Clipboard",
+                    icon = Icons.Rounded.ContentPaste,
+                    onClick = onPasteClipboard,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 FilledTonalButton(
                     onClick = onPickJsonFile,
                     enabled = !isBusy,
@@ -2057,7 +2868,7 @@ private fun Step5AiBridge(
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2067,106 +2878,61 @@ private fun Step5AiBridge(
 
                 TextButton(
                     onClick = onToggleManualPaste,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
                 ) {
                     Text(
-                        text = if (showManualPaste) "Hide box" else "Paste manually",
+                        text = if (showManualPaste) "Hide manual JSON box" else "Or type / paste JSON manually",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-            }
 
-            if (statusMessage != null) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = scheme.tertiaryContainer,
-                    contentColor = scheme.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = showManualPaste) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = manualJsonText,
-                        onValueChange = onManualJsonChange,
-                        label = { Text("Paste grove-plan-v1 JSON") },
-                        placeholder = { Text("{ \"schemaVersion\": 1, ... }") },
-                        minLines = 4,
-                        maxLines = 8,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = scheme.surfaceContainerLowest,
-                            unfocusedContainerColor = scheme.surfaceContainerLowest
-                        ),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                if (statusMessage != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = scheme.tertiaryContainer,
+                        contentColor = scheme.onTertiaryContainer,
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    FilledTonalButton(
-                        onClick = onValidateManualJson,
-                        enabled = !isBusy,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
                     ) {
-                        Text("Validate & Preview JSON", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showManualPaste) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = manualJsonText,
+                            onValueChange = onManualJsonChange,
+                            label = { Text("Paste grove-plan-v1 JSON") },
+                            placeholder = { Text("{ \"schemaVersion\": 1, ... }") },
+                            minLines = 4,
+                            maxLines = 8,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = scheme.surfaceContainerLowest,
+                                unfocusedContainerColor = scheme.surfaceContainerLowest
+                            ),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FilledTonalButton(
+                            onClick = onValidateManualJson,
+                            enabled = !isBusy,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text("Validate & Preview", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
-        }
-    }
-
-    // No-AI Fast Start Card
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !isBusy, onClick = onSkipAiSmartDefaults)
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ExpressiveShapeBadge(
-                polygon = MaterialShapes.Clover4Leaf,
-                containerColor = scheme.secondaryContainer,
-                size = 44.dp
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bolt,
-                    contentDescription = null,
-                    tint = scheme.onSecondaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Don't want to use an AI right now?",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface
-                )
-                Text(
-                    text = "Preview a smart starter plan tailored to your country, wallets & appliances.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "Preview Smart Defaults",
-                tint = scheme.primary
-            )
         }
     }
 }
@@ -2688,118 +3454,6 @@ private fun PocketSummaryRow(
     }
 }
 
-// =============================================================================
-// Shared Expressive Primitives
-// =============================================================================
-
-@Composable
-private fun WizardSectionCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    content: @Composable () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            content()
-        }
-    }
-}
-
-@Composable
-private fun TactileFilterChip(
-    selected: Boolean,
-    label: String,
-    onClick: () -> Unit,
-    leadingIcon: ImageVector? = null
-) {
-    val scheme = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = CircleShape,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        leadingIcon = when {
-            selected -> {
-                {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            leadingIcon != null -> {
-                {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            else -> null
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = scheme.surfaceContainerLowest,
-            labelColor = scheme.onSurface,
-            iconColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.primaryContainer,
-            selectedLabelColor = scheme.onPrimaryContainer,
-            selectedLeadingIconColor = scheme.onPrimaryContainer
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = scheme.outlineVariant.copy(alpha = 0.6f),
-            selectedBorderColor = Color.Transparent
-        )
-    )
-}
-
 @Composable
 private fun StepBadge(
     letter: String,
@@ -2810,7 +3464,7 @@ private fun StepBadge(
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
-        modifier = Modifier.size(34.dp)
+        modifier = Modifier.size(32.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -2822,8 +3476,22 @@ private fun StepBadge(
 }
 
 // =============================================================================
-// Pure Formatting & Nutrition Helpers
+// Pure State & Formatting Helpers
 // =============================================================================
+
+private fun syncCategoryBooleans(profile: OnboardingProfile): OnboardingProfile {
+    val lower = profile.selectedCategories.map { it.trim().lowercase() }.toSet()
+    return profile.copy(
+        hasPartner = "partner / dates" in lower || "dates" in lower,
+        hasPets = "pets" in lower,
+        smokes = "smoking / vaping" in lower || "smoking" in lower || "cigarettes" in lower,
+        hasCommute = "transport" in lower || "commute / transport" in lower,
+        hasGym = "gym & fitness" in lower || "gym" in lower,
+        hasSubscriptions = "subscriptions" in lower,
+        hasFamilySupport = "family support" in lower,
+        hasDebt = "debt / loans" in lower || "debt & loans" in lower || "debt" in lower
+    )
+}
 
 private fun formatEditableNumber(value: Double): String {
     if (!value.isFinite() || value <= 0.0) return ""

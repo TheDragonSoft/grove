@@ -1,10 +1,6 @@
 package com.mizan.budget.ui.screens
 
 import android.os.Build
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +29,6 @@ import com.mizan.budget.ui.MizanUiState
 import com.mizan.budget.ui.components.*
 import com.mizan.budget.ui.theme.MizanAccentSwatches
 import com.mizan.budget.ui.theme.TabularFeatureSettings
-import com.mizan.budget.ui.theme.activeCurrencyCode
 import com.mizan.budget.ui.theme.activeCurrencySymbol
 import com.mizan.budget.ui.theme.formatCurrency
 import com.mizan.budget.ui.theme.formatEgpNumber
@@ -42,7 +38,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun BudgetsScreen(
     state: MizanUiState,
@@ -128,14 +124,6 @@ fun BudgetsScreen(
             }
         )
 
-        ExpressiveCycleNavigator(
-            cycleLabel = state.currentCycle.formatLabel(),
-            isCurrentCycle = state.isCurrentActiveCycle,
-            onPrevious = { onShiftMonth(-1) },
-            onNext = { onShiftMonth(1) },
-            onJumpToToday = onJumpToToday
-        )
-
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -144,9 +132,9 @@ fun BudgetsScreen(
                 top = 8.dp,
                 bottom = 120.dp + navBarBottom
             ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // 3. Editable Category Budgets — Opens in 'This Week' Smart Rollover Split by default
+            // 1. Unified Weekly/Monthly Category Budgets
             item(key = "budget_categories") {
                 val weeklyRows = state.weeklyCategoriesByWeek[selectedBudgetWeek].orEmpty()
                 val monthlyReserveCategories = remember(budgetedCategories) {
@@ -162,73 +150,99 @@ fun BudgetsScreen(
                 val wkRatio = if (wkTotalCap > 0.0) (wkTotalSpent / wkTotalCap).toFloat() else if (wkTotalSpent > 0.0) 1.2f else 0f
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExpressiveSectionHeader(
-                        title = "Category Budgets",
-                        actionLabel = "Category",
-                        actionIcon = Icons.Rounded.Add,
-                        onActionClick = { showAddCategory = true }
-                    )
-
-                    // 1-Tap Connected Toggle: This Week | Full Month
-                    ExpressiveConnectedButtonGroup(
-                        items = listOf(true, false),
-                        selected = showWeeklyCategories,
-                        onSelect = { showWeeklyCategories = it },
-                        labelOf = { if (it) "This Week (Wk $selectedBudgetWeek)" else "Full Month" },
-                        height = 46.dp,
-                        checkedContainerColor = scheme.primaryContainer,
-                        checkedContentColor = scheme.onPrimaryContainer
-                    )
+                    // Unified bar: [This Week | Full Month] + circular [+] add category button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ExpressiveConnectedButtonGroup(
+                            items = listOf(true, false),
+                            selected = showWeeklyCategories,
+                            onSelect = { showWeeklyCategories = it },
+                            labelOf = { if (it) "This Week" else "Full Month" },
+                            height = 48.dp,
+                            checkedContainerColor = scheme.primaryContainer,
+                            checkedContentColor = scheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAddCategory = true
+                            },
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add category",
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
 
                     if (showWeeklyCategories) {
-                        // Wk 1 – Wk 4 Switcher
-                        ExpressiveConnectedButtonGroup(
-                            items = listOf(1, 2, 3, 4),
-                            selected = selectedBudgetWeek,
-                            onSelect = { selectedBudgetWeek = it },
-                            labelOf = { wk ->
-                                if (wk == state.activeCycleWeekNumber && state.isCurrentActiveCycle) "Wk $wk •" else "Wk $wk"
-                            },
-                            height = 42.dp,
-                            checkedContainerColor = scheme.secondaryContainer,
-                            checkedContentColor = scheme.onSecondaryContainer
-                        )
-
-                        // Weekly Card Smart Rollover Summary Banner
+                        // Integrated Weekly Summary Card (Wk 1-4 pills inside card)
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(28.dp),
                             color = scheme.secondaryContainer,
                             contentColor = scheme.onSecondaryContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = CircleShape,
+                                    color = scheme.onSecondaryContainer.copy(alpha = 0.08f),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = buildString {
-                                            append("Week $selectedBudgetWeek")
-                                            if (selectedWeekObj != null) append(" · ${selectedWeekObj.formatShortRange()}")
-                                        },
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = scheme.surfaceContainerLowest.copy(alpha = 0.78f),
-                                        contentColor = scheme.onSurface
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(
-                                            text = "Smart Rollover",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                        )
+                                        (1..4).forEach { wk ->
+                                            val isSelected = selectedBudgetWeek == wk
+                                            val isActive = wk == state.activeCycleWeekNumber && state.isCurrentActiveCycle
+                                            val label = if (isActive) "Wk $wk •" else "Wk $wk"
+                                            Surface(
+                                                onClick = {
+                                                    if (!isSelected) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        selectedBudgetWeek = wk
+                                                    }
+                                                },
+                                                shape = CircleShape,
+                                                color = if (isSelected) scheme.surfaceContainerLowest else Color.Transparent,
+                                                contentColor = if (isSelected) scheme.onSurface else scheme.onSecondaryContainer.copy(alpha = 0.78f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 38.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                            fontFeatureSettings = TabularFeatureSettings
+                                                        ),
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -238,16 +252,34 @@ fun BudgetsScreen(
                                         text = "${formatCurrency(wkRemaining)} left",
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFeatureSettings = TabularFeatureSettings
-                                        )
-                                    )
-                                    Text(
-                                        text = "${formatEgpNumber(wkTotalSpent)} / ${formatEgpNumber(wkTotalCap)} ${activeCurrencyCode()}",
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontFeatureSettings = TabularFeatureSettings
                                         ),
-                                        color = scheme.onSecondaryContainer.copy(alpha = 0.82f)
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "${formatEgpNumber(wkTotalSpent)} / ${formatEgpNumber(wkTotalCap)}",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFeatureSettings = TabularFeatureSettings
+                                            ),
+                                            color = scheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        if (selectedWeekObj != null) {
+                                            Text(
+                                                text = selectedWeekObj.formatShortRange(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = TabularFeatureSettings
+                                                ),
+                                                color = scheme.onSecondaryContainer.copy(alpha = 0.76f),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
                                 }
+
                                 ExpressiveWavyLinearMeter(
                                     progress = wkRatio,
                                     color = when {
@@ -262,7 +294,7 @@ fun BudgetsScreen(
                             }
                         }
 
-                        // Weekly Telda Card Categories (with Smart Rollover chips!)
+                        // Weekly Categories (compact, clean rollover chips, zero truncation)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             weeklyRows.forEachIndexed { idx, wcs ->
                                 val isOver = wcs.overPaceBy > 0.01
@@ -280,7 +312,8 @@ fun BudgetsScreen(
                                 ExpressiveSegmentedRow(
                                     index = idx,
                                     count = weeklyRows.size,
-                                    onClick = { editingCategory = wcs.category }
+                                    onClick = { editingCategory = wcs.category },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
@@ -289,7 +322,7 @@ fun BudgetsScreen(
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
@@ -305,7 +338,10 @@ fun BudgetsScreen(
                                                     )
                                                 }
                                             }
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
                                                 Text(
                                                     text = wcs.category.name,
                                                     style = MaterialTheme.typography.titleMedium,
@@ -313,16 +349,19 @@ fun BudgetsScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                                Row(
+                                                FlowRow(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    itemVerticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
                                                         text = "Base ${formatEgpNumber(wcs.baseWeeklyCap)}/wk",
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontFeatureSettings = TabularFeatureSettings
                                                         ),
-                                                        color = scheme.onSurfaceVariant
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                     if (isOver) {
                                                         Surface(
@@ -335,6 +374,8 @@ fun BudgetsScreen(
                                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                                     fontFeatureSettings = TabularFeatureSettings
                                                                 ),
+                                                                maxLines = 1,
+                                                                softWrap = false,
                                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                             )
                                                         }
@@ -347,13 +388,15 @@ fun BudgetsScreen(
                                                         ) {
                                                             Text(
                                                                 text = if (positive) {
-                                                                    "+${formatEgpNumber(wcs.rolloverFromPriorWeeks)} rolled in"
+                                                                    "+${formatEgpNumber(wcs.rolloverFromPriorWeeks)} rolled"
                                                                 } else {
                                                                     "-${formatEgpNumber(-wcs.rolloverFromPriorWeeks)} trimmed"
                                                                 },
                                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                                     fontFeatureSettings = TabularFeatureSettings
                                                                 ),
+                                                                maxLines = 1,
+                                                                softWrap = false,
                                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                             )
                                                         }
@@ -375,7 +418,9 @@ fun BudgetsScreen(
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFeatureSettings = TabularFeatureSettings
                                                     ),
-                                                    color = scheme.onSurfaceVariant
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -1134,7 +1179,6 @@ fun BudgetsScreen(
 
 /**
  * Flexible pay-as-you-go pot (Pets): one monthly amount, spend any amount in any week.
- * No fixed bill, no weekly trimming — front-loading (e.g. a big homemade cat-food batch on Week 1) is fine.
  */
 @Composable
 private fun FlexiblePotCard(
@@ -1151,7 +1195,6 @@ private fun FlexiblePotCard(
     val remaining = cap - spent
     val isOver = remaining < -0.01
     val ratio = if (cap > 0.0) (spent / cap).toFloat() else if (spent > 0.0) 1.2f else 0f
-    val weeksLeft = if (activeWeek in 1..4) 4 - activeWeek + 1 else 0
 
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -1163,6 +1206,7 @@ private fun FlexiblePotCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 1. Header row: Icon + Category Name + tappable cap pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1178,14 +1222,13 @@ private fun FlexiblePotCard(
                         Icon(mizanIconForKey(spending.category.iconKey), contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(spending.category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = "Pay as you go · no fixed bill",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onTertiaryContainer.copy(alpha = 0.8f)
-                    )
-                }
+                Text(
+                    text = spending.category.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Surface(
                     onClick = onEditCap,
                     shape = CircleShape,
@@ -1195,36 +1238,45 @@ private fun FlexiblePotCard(
                     Text(
                         text = "${formatEgpNumber(cap)}/mo",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFeatureSettings),
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Text(
-                    text = if (isOver) "Over by ${formatCurrency(-remaining)}" else "${formatCurrency(remaining)} left",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TabularFeatureSettings),
-                    color = if (isOver) ext.expense else scheme.onTertiaryContainer
-                )
-                Text(
-                    text = "${formatEgpNumber(spent)} / ${formatEgpNumber(cap)} this month",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFeatureSettings),
-                    color = scheme.onTertiaryContainer.copy(alpha = 0.82f)
+            // 2. Metric row + wavy progress bar
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = if (isOver) "Over by ${formatCurrency(-remaining)}" else "${formatCurrency(remaining)} left",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TabularFeatureSettings),
+                        color = if (isOver) ext.expense else scheme.onTertiaryContainer,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${formatEgpNumber(spent)} / ${formatEgpNumber(cap)}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TabularFeatureSettings),
+                        color = scheme.onTertiaryContainer.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                ExpressiveWavyLinearMeter(
+                    progress = ratio,
+                    color = if (isOver) ext.expense else scheme.tertiary,
+                    trackColor = scheme.onTertiaryContainer.copy(alpha = 0.14f),
+                    height = 8.dp,
+                    wavelength = 22.dp
                 )
             }
-            ExpressiveWavyLinearMeter(
-                progress = ratio,
-                color = if (isOver) ext.expense else scheme.tertiary,
-                trackColor = scheme.onTertiaryContainer.copy(alpha = 0.14f),
-                height = 8.dp,
-                wavelength = 22.dp
-            )
 
-            // Week-by-week spend (informational only — no weekly limits)
+            // 3. Compact 4-column Wk 1..4 spend strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1255,19 +1307,7 @@ private fun FlexiblePotCard(
                 }
             }
 
-            Text(
-                text = when {
-                    isOver -> "You've used more than this month's pot. Tap the cap to raise it, or ease off until the next cycle."
-                    weeksLeft > 0 && remaining > 0.01 ->
-                        "Spend any amount, any week — a big homemade-food batch early is fine. " +
-                            "If you want to spread it: ≈ ${formatEgpNumber(remaining / weeksLeft)}/wk for the ${if (weeksLeft == 1) "last week" else "next $weeksLeft weeks"}."
-                    remaining <= 0.01 -> "This month's pot is fully used."
-                    else -> "Spend any amount, any week. Unused money stays in your monthly budget."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onTertiaryContainer.copy(alpha = 0.88f)
-            )
-
+            // 4. Quick-log action row: 100 | 200 | + Other
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1276,7 +1316,7 @@ private fun FlexiblePotCard(
                     FilledTonalButton(
                         onClick = { onQuickLog(preset) },
                         shape = CircleShape,
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp)
                     ) {
                         Text("${preset.toInt()}", style = MaterialTheme.typography.labelLarge)
                     }
@@ -1284,7 +1324,7 @@ private fun FlexiblePotCard(
                 Button(
                     onClick = { onQuickLog(null) },
                     shape = CircleShape,
-                    modifier = Modifier.weight(1.4f).heightIn(min = 44.dp)
+                    modifier = Modifier.weight(1.4f).heightIn(min = 42.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -1359,12 +1399,12 @@ private fun LogFlexibleSpendDialog(
                     placeholder = "e.g. chicken & rice for cat food, litter"
                 )
                 Text("PAID FROM", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { acc ->
-                        FilterChip(
+                        SelectablePillChip(
+                            label = "${acc.account.name} · ${formatEgpNumber(acc.balance)}",
                             selected = acc.account.id == accountId,
-                            onClick = { accountId = acc.account.id },
-                            label = { Text("${acc.account.name} · ${formatEgpNumber(acc.balance)}") }
+                            onClick = { accountId = acc.account.id }
                         )
                     }
                 }
@@ -1623,18 +1663,24 @@ private fun AddPlannedBillDialog(
                     )
                 }
                 Text("ACCOUNT", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { acc ->
-                        val sel = acc.account.id == accountId
-                        FilterChip(selected = sel, onClick = { accountId = acc.account.id }, label = { Text(acc.account.name) })
+                        SelectablePillChip(
+                            label = acc.account.name,
+                            selected = acc.account.id == accountId,
+                            onClick = { accountId = acc.account.id }
+                        )
                     }
                 }
                 if (type == TxType.EXPENSE) {
                     Text("CATEGORY", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         categories.take(8).forEach { cat ->
-                            val sel = cat.id == categoryId
-                            FilterChip(selected = sel, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                            SelectablePillChip(
+                                label = cat.name,
+                                selected = cat.id == categoryId,
+                                onClick = { categoryId = cat.id }
+                            )
                         }
                     }
                 }
@@ -1768,4 +1814,36 @@ fun EditConfigDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun SelectablePillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        modifier = Modifier.heightIn(min = 38.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontFeatureSettings = TabularFeatureSettings
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
