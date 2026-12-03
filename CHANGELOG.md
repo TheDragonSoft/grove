@@ -2,6 +2,17 @@
 
 All notable changes to grove are documented here.
 
+## [2.5.0] — 2026-12-02
+
+### Summaries
+
+- **[android]** Redesign Home, Budget, Kitchen, Activity & Insights, and the 5-step Universal Auto-Folding AI Setup Wizard with stricter AI prompt and zero truncation.
+
+### Features
+
+- `d1afebf` feat(ui): merge v2.5 UI polish and universal auto-folding wizard
+- `ffcb0bd` feat(ui): redesign Home, Budget, Kitchen, Insights and universal auto-folding Setup Wizard
+
 ## [2.4.0] — 2026-11-27
 
 ### Summaries
